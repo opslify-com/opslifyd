@@ -103,11 +103,29 @@ func (r *BackendRegistry) Unregister(name string) error {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, ok := r.backends[name]; !ok {
+	rb, ok := r.backends[name]
+	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownBackend, name)
 	}
 	delete(r.backends, name)
+	// Stop renewal and drop the backend's token: a removed backend must not keep
+	// a live credential in memory.
+	if ext, ok := rb.backend.(ExternalBackend); ok {
+		ext.Close()
+	}
 	return nil
+}
+
+// External returns the named external backend, for health, test and describe.
+func (r *BackendRegistry) External(name string) (ExternalBackend, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	rb, ok := r.backends[name]
+	if !ok {
+		return nil, false
+	}
+	ext, ok := rb.backend.(ExternalBackend)
+	return ext, ok
 }
 
 // Backends lists registered backends, sorted by name, local first.

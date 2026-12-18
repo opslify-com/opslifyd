@@ -50,6 +50,7 @@ func (d *Daemon) Handler() http.Handler {
 	// meant every connection route 404'd on a daemon with no vault — which is
 	// exactly the state an operator setting one up for the first time is in.
 	d.registerConnectionRoutes(mux)
+	d.registerBackendRoutes(mux)
 	d.registerProjectRoutes(mux)
 	return mux
 }

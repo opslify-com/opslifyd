@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/opslify-com/opslifyd/internal/secretref"
 )
 
 // A secret is a VALUE; a consumer is something that reaches an upstream with it.
@@ -118,6 +120,9 @@ func (ci *ConsumerIndex) All() (map[string][]Consumer, error) {
 			return nil, fmt.Errorf("broker: consumer source: %w", err)
 		}
 		for ref, cs := range got {
+			// Key by CANONICAL ref (F9.1), so "local:x" and "x" are one entry and a
+			// delete or backend removal sees every consumer however it was spelled.
+			ref = secretref.CanonicalOrSelf(ref)
 			merged[ref] = append(merged[ref], cs...)
 		}
 	}
@@ -133,7 +138,24 @@ func (ci *ConsumerIndex) Of(ref string) ([]Consumer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return all[ref], nil
+	return all[secretref.CanonicalOrSelf(ref)], nil
+}
+
+// OfBackend returns every referenced ref on the named backend, with its
+// consumers. It is how opslifyd "lists" an external backend: by what is
+// referenced, never by enumerating the operator's secret manager.
+func (ci *ConsumerIndex) OfBackend(name string) (map[string][]Consumer, error) {
+	all, err := ci.All()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]Consumer{}
+	for ref, cs := range all {
+		if p, err := secretref.Parse(ref); err == nil && p.Backend == name {
+			out[ref] = cs
+		}
+	}
+	return out, nil
 }
 
 func dedupeConsumers(in []Consumer) []Consumer {

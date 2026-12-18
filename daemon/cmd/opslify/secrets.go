@@ -135,6 +135,19 @@ func secretsLsCmd() *cobra.Command {
 					s.Ref, orDash(s.Provider), orDash(s.Scope), orDash(s.TTL), orDash(s.CreatedAt),
 					orNever(s.LastUsed), orNever(s.RotatedAt))
 			}
+			// F9.1: refs on external backends (Vault) that a grant or connection
+			// references. opslifyd never enumerates Vault, so these are exactly the
+			// refs in use; their metadata lives in the backend. Best-effort: a daemon
+			// without the consumers route simply shows the local vault.
+			if views, err := c.listSecretsWithConsumers(cmd.Context()); err == nil {
+				for _, v := range views {
+					if v.Backend == "" {
+						continue
+					}
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+						v.Ref, "-", "-", "-", "in "+v.Backend, "-", "-")
+				}
+			}
 			return tw.Flush()
 		},
 	}

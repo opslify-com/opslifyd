@@ -757,6 +757,8 @@ type secretView struct {
 	secretMeta
 	Consumers []secretConsumer `json:"consumers,omitempty"`
 	InUse     bool             `json:"in_use"`
+	// Backend is set for a referenced ref on an external backend (F9.1).
+	Backend string `json:"backend,omitempty"`
 }
 
 // consumersOf returns who addresses one ref, for the pre-force report.

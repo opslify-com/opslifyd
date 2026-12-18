@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
+
+	"github.com/opslify-com/opslifyd/internal/secretref"
 )
 
 // ErrInUse is returned when a secret cannot be removed because something still
@@ -90,6 +93,10 @@ type SecretView struct {
 	Consumers []Consumer `json:"consumers,omitempty"`
 	// InUse is a convenience for a UI that does not want to count.
 	InUse bool `json:"in_use"`
+	// Backend names the backend for a ref that is NOT in the local vault (F9.1).
+	// Such refs are listed because a grant or connection references them; their
+	// metadata (created, last used) lives in that backend, not here.
+	Backend string `json:"backend,omitempty"`
 }
 
 // List returns every secret with its consumers.
@@ -109,8 +116,22 @@ func (s *SecretsService) List(ctx context.Context) ([]SecretView, error) {
 		cs := byRef[m.Ref]
 		out = append(out, SecretView{SecretMeta: m, Consumers: cs, InUse: len(cs) > 0})
 	}
-	return out, nil
+	// Refs on external backends: listed when referenced, never enumerated.
+	var external []SecretView
+	for ref, cs := range byRef {
+		p, err := secretref.Parse(ref)
+		if err != nil || p.IsLocal() {
+			continue
+		}
+		external = append(external, SecretView{SecretMeta: SecretMeta{Ref: ref}, Consumers: cs, InUse: len(cs) > 0, Backend: p.Backend})
+	}
+	sort.Slice(external, func(i, j int) bool { return external[i].Ref < external[j].Ref })
+	return append(out, external...), nil
 }
+
+// Index returns the consumer index, so other operator surfaces (backend removal,
+// F9.1) apply the same "refuse while referenced" rule over the same sources.
+func (s *SecretsService) Index() *ConsumerIndex { return s.index }
 
 // Consumers returns who addresses one ref.
 func (s *SecretsService) Consumers(ref string) ([]Consumer, error) {

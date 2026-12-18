@@ -91,6 +91,10 @@ type Options struct {
 	// construction — it holds the same Get-less SecretManager. nil leaves the F8.3
 	// routes off and the F5.6 routes unchanged.
 	SecretsSvc *broker.SecretsService
+	// Backends is the F9.1 external secret backend surface (Vault / OpenBao):
+	// list with health, add (tested before saving), test, remove (guarded by
+	// references). nil leaves the routes off.
+	Backends BackendAdmin
 }
 
 // Daemon is the running service. Construct with New; drive with Run (or the
@@ -110,6 +114,7 @@ type Daemon struct {
 	secrets      broker.SecretManager
 	secretsSvc   *broker.SecretsService
 	connections  ConnectionService
+	backends     BackendAdmin
 
 	version  string
 	tier     string
@@ -144,6 +149,7 @@ func New(opts Options) (*Daemon, error) {
 		secrets:      opts.Secrets,
 		secretsSvc:   opts.SecretsSvc,
 		connections:  opts.Connections,
+		backends:     opts.Backends,
 		version:      orDefault(opts.Version, "dev"),
 		tier:         opts.Config.Tier,
 	}

@@ -91,6 +91,20 @@ func Parse(b []byte, file string) (Policy, error) {
 		return Policy{}, verr
 	}
 
+	// F9.1: secret backends are DAEMON config. A policy file (and so a workspace
+	// policy, which the agent can write) defining one would let it choose where
+	// the daemon sends its Vault credential. Refuse with a message that says so,
+	// rather than the generic unknown-field error.
+	if m := documentMapping(&root); m != nil {
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			if k := m.Content[i]; k.Value == "backends" {
+				verr.Errors = append(verr.Errors, LineError{Line: k.Line,
+					Msg: "backends: secret backends are daemon config (backends.yaml beside the daemon config, managed with `opslify backend`); a policy file cannot define one"})
+				return Policy{}, verr
+			}
+		}
+	}
+
 	// Stage 2: strict decode. KnownFields(true) rejects unknown keys; type
 	// mismatches also surface here. Both carry a line number in the yaml error.
 	var p Policy

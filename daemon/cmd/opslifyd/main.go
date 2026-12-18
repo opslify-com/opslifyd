@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/opslify-com/opslifyd/internal/backends"
 	"github.com/opslify-com/opslifyd/internal/broker"
 	"github.com/opslify-com/opslifyd/internal/daemon"
 	"github.com/opslify-com/opslifyd/internal/egressproxy"
@@ -115,6 +116,11 @@ func run() error {
 	// backends are read-only; writes and deletes reach the local vault only.
 	backends := broker.NewBackendRegistry(vault)
 	brk := broker.NewBroker(backends)
+	backendSvc, err := buildBackendService(cfg, *configPath, backends, vault, log)
+	if err != nil {
+		return err
+	}
+	defer backendSvc.Close()
 
 	// Wire the F5.1 executor-side credential injection: a loopback creds endpoint
 	// (the fully credential-blind AWS container-credentials path) + the injector that
@@ -192,6 +198,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// F9.1: backend removal is refused while a grant or connection references a
+	// ref on it — over the SAME consumer index the secret delete guard uses.
+	backendSvc.SetConsumers(opts.SecretsSvc.Index())
+	opts.Backends = backendSvc
 	d, err := daemon.New(opts)
 	if err != nil {
 		return err
@@ -343,6 +353,27 @@ func buildVault(cfg install.Config, log *slog.Logger) (*broker.Vault, error) {
 	}
 	log.Info("secret vault active", "path", path, "key_env", keyEnv, "key_file", keyFile)
 	return v, nil
+}
+
+// buildBackendService loads the F9.1 backends file and registers each external
+// backend (F9.2 Vault / OpenBao) with the registry. A backend reads its own
+// credential (AppRole secret-id, static token) from the LOCAL vault by ref, so
+// the file itself holds no secret.
+func buildBackendService(cfg install.Config, configPath string, reg *broker.BackendRegistry, local *broker.Vault, log *slog.Logger) (*backends.Service, error) {
+	path := cfg.BackendsFile
+	if path == "" {
+		path = filepath.Join(filepath.Dir(configPath), "backends.yaml")
+	}
+	readLocal := func(ctx context.Context, ref string) ([]byte, error) {
+		v, _, err := local.Get(ctx, ref)
+		return v, err
+	}
+	svc, err := backends.NewService(path, reg, readLocal, log)
+	if err != nil {
+		return nil, fmt.Errorf("opslifyd: secret backends: %w", err)
+	}
+	log.Info("F9.1 secret backends", "file", path, "backends", len(reg.Backends()))
+	return svc, nil
 }
 
 // buildCredInjection stands up the F5.1 loopback credential endpoint and injector.

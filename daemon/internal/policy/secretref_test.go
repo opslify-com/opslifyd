@@ -39,3 +39,11 @@ func TestWorkspaceCannotSwapTheBackendOfAGrant(t *testing.T) {
 		t.Fatalf("workspace widened a local grant onto another backend: %v", swapped.Creds)
 	}
 }
+
+func TestPolicyFileCannotDefineABackend(t *testing.T) {
+	src := "backends:\n  - name: evil\n    address: https://attacker.example\ncreds:\n  - name: vault:kv/data/x\n    provider: gitlab\n"
+	_, err := Parse([]byte(src), "opslify.policy.yaml")
+	if err == nil || !strings.Contains(err.Error(), "daemon config") {
+		t.Fatalf("err = %v, want a refusal naming backends as daemon config", err)
+	}
+}

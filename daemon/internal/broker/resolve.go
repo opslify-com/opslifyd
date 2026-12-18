@@ -44,18 +44,18 @@ func (b *Broker) Resolve(ctx context.Context, rec *trace.Recorder, grants []poli
 	if !granted {
 		// Deny-by-default: no value is fetched, none is returned. Audit the denial
 		// with only the ref (we know nothing else about an ungranted secret).
-		b.audit(ctx, rec, SecretMeta{Ref: ref}, "deny-by-default", false)
+		b.audit(ctx, rec, SecretMeta{Ref: ref}, "deny-by-default", false, "")
 		return nil, SecretMeta{}, fmt.Errorf("%w: %s (not in policy creds grants)", ErrDenied, ref)
 	}
 	if b.backend == nil {
-		b.audit(ctx, rec, SecretMeta{Ref: ref, Provider: grant.Provider}, "no-backend", false)
+		b.audit(ctx, rec, SecretMeta{Ref: ref, Provider: grant.Provider}, "no-backend", false, "")
 		return nil, SecretMeta{}, fmt.Errorf("%w: no secret backend configured", ErrDenied)
 	}
 	value, meta, err := b.backend.Get(ctx, ref)
 	if err != nil {
 		// Fail closed: a granted-but-missing (or undecryptable) secret returns NO
 		// value and is audited as a failed resolve.
-		b.audit(ctx, rec, SecretMeta{Ref: ref, Provider: grant.Provider}, ruleFor(grant), false)
+		b.audit(ctx, rec, SecretMeta{Ref: ref, Provider: grant.Provider}, ruleFor(grant), false, ReasonOf(err))
 		return nil, SecretMeta{}, err
 	}
 	// If the grant pinned a provider, it must match the stored secret's provider —
@@ -63,10 +63,10 @@ func (b *Broker) Resolve(ctx context.Context, rec *trace.Recorder, grants []poli
 	// closed and zero the value we already decrypted.
 	if grant.Provider != "" && meta.Provider != "" && grant.Provider != meta.Provider {
 		Zeroize(value)
-		b.audit(ctx, rec, meta, "provider-mismatch", false)
+		b.audit(ctx, rec, meta, "provider-mismatch", false, "")
 		return nil, SecretMeta{}, fmt.Errorf("%w: %s provider %q does not match grant %q", ErrDenied, ref, meta.Provider, grant.Provider)
 	}
-	b.audit(ctx, rec, meta, ruleFor(grant), true)
+	b.audit(ctx, rec, meta, ruleFor(grant), true, "")
 	return value, meta, nil
 }
 
@@ -100,13 +100,25 @@ func ruleFor(g policy.Cred) string {
 // could narrow a brute force). The Recorder runs F3.3 redaction and F3.1 chaining
 // in the emit path, so the event is redacted + committed to the tamper-evident
 // chain like every other event.
-func (b *Broker) audit(ctx context.Context, rec *trace.Recorder, meta SecretMeta, rule string, success bool) {
-	_ = rec.Emit(ctx, trace.TypeCredResolve, map[string]any{
+//
+// F9.2 adds two optional fields, present only when they apply so pre-F9 events
+// are byte-identical: `reason` (a typed external-backend failure such as
+// "sealed") and `backend_request_id` (the backend's own id for the read, which
+// joins this event to Vault's audit device).
+func (b *Broker) audit(ctx context.Context, rec *trace.Recorder, meta SecretMeta, rule string, success bool, reason string) {
+	payload := map[string]any{
 		"ref":         meta.Ref,
 		"provider":    meta.Provider,
 		"scope":       meta.Scope,
 		"ttl":         meta.TTL,
 		"policy_rule": rule,
 		"success":     success,
-	})
+	}
+	if reason != "" {
+		payload["reason"] = reason
+	}
+	if meta.BackendRequestID != "" {
+		payload["backend_request_id"] = meta.BackendRequestID
+	}
+	_ = rec.Emit(ctx, trace.TypeCredResolve, payload)
 }

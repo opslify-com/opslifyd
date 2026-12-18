@@ -61,6 +61,10 @@ type Config struct {
 	// fail closed; set a named netavark bridge network (with a gateway) to enable
 	// the credential-blind path without root.
 	SandboxNetwork string `yaml:"sandbox_network,omitempty"`
+	// BackendsFile is the F9.1 external secret backends file (Vault / OpenBao).
+	// Empty => backends.yaml beside this config file. Daemon config only: a
+	// backend is never read from a workspace or policy file.
+	BackendsFile string `yaml:"backends_file,omitempty"`
 	// Tier is the default isolation rung (D2). Defaults to local-hardened.
 	Tier string `yaml:"tier"`
 	// IdentityKey is the path to the daemon Ed25519 private key (perms 0600).

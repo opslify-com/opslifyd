@@ -1,0 +1,181 @@
+package hcvault
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// fakeVault implements just enough of the Vault HTTP API for the backend: the
+// three logins, unwrap, lookup-self, renew-self, KV v1/v2 reads and sys/health.
+type fakeVault struct {
+	t *testing.T
+
+	mu         sync.Mutex
+	sealed     bool
+	redirect   bool
+	tokens     map[string]fakeToken
+	next       int
+	logins     int
+	renewals   int
+	unwraps    int
+	roleID     string
+	secretID   string
+	wrapped    map[string]string // wrapping token -> secret-id
+	jwtRole    string
+	jwt        string
+	rootLogin  bool // logins mint a root-policy token
+	loginTTL   int
+	renewable  bool
+	kv2        map[string]map[string]any // path under kv/data/
+	kv1        map[string]map[string]any // full path
+	forbidden  map[string]bool
+	namespaces []string
+}
+
+type fakeToken struct {
+	policies  []string
+	ttl       int
+	renewable bool
+}
+
+func newFakeVault(t *testing.T) (*fakeVault, *httptest.Server) {
+	fv := &fakeVault{
+		t:         t,
+		tokens:    map[string]fakeToken{},
+		roleID:    "role-1",
+		secretID:  "SEEDED-SECRET-ID-7f3a",
+		wrapped:   map[string]string{},
+		jwtRole:   "opslify",
+		jwt:       "SEEDED-JWT-91bc",
+		loginTTL:  3600,
+		renewable: true,
+		kv2:       map[string]map[string]any{},
+		kv1:       map[string]map[string]any{},
+		forbidden: map[string]bool{},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(fv.serve))
+	t.Cleanup(srv.Close)
+	return fv, srv
+}
+
+func (fv *fakeVault) mint() string {
+	fv.next++
+	tok := fmt.Sprintf("hvs.SEEDED-TOKEN-%d", fv.next)
+	pol := []string{"default", "opslify-read"}
+	if fv.rootLogin {
+		pol = []string{"root"}
+	}
+	fv.tokens[tok] = fakeToken{policies: pol, ttl: fv.loginTTL, renewable: fv.renewable}
+	return tok
+}
+
+func (fv *fakeVault) revokeAll() {
+	fv.mu.Lock()
+	defer fv.mu.Unlock()
+	fv.tokens = map[string]fakeToken{}
+}
+
+func (fv *fakeVault) count() (logins, renewals int) {
+	fv.mu.Lock()
+	defer fv.mu.Unlock()
+	return fv.logins, fv.renewals
+}
+
+func reply(w http.ResponseWriter, code int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func fail(w http.ResponseWriter, code int, msg string) {
+	reply(w, code, map[string]any{"errors": []string{msg}})
+}
+
+func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
+	fv.mu.Lock()
+	defer fv.mu.Unlock()
+	if ns := r.Header.Get("X-Vault-Namespace"); ns != "" {
+		fv.namespaces = append(fv.namespaces, ns)
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/v1/")
+	if path == "sys/health" {
+		if fv.sealed {
+			w.WriteHeader(503)
+			return
+		}
+		reply(w, 200, map[string]any{"initialized": true, "sealed": false})
+		return
+	}
+	if fv.redirect {
+		w.Header().Set("Location", "https://elsewhere.invalid/v1/"+path)
+		w.WriteHeader(307)
+		return
+	}
+	if fv.sealed {
+		fail(w, 503, "Vault is sealed")
+		return
+	}
+	var body map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	switch path {
+	case "auth/approle/login":
+		if body["role_id"] != fv.roleID || body["secret_id"] != fv.secretID {
+			fail(w, 400, "invalid role or secret ID")
+			return
+		}
+		fv.logins++
+		reply(w, 200, map[string]any{"auth": map[string]any{"client_token": fv.mint(), "lease_duration": fv.loginTTL, "renewable": fv.renewable}})
+		return
+	case "auth/jwt/login", "auth/kubernetes/login":
+		if body["role"] != fv.jwtRole || body["jwt"] != fv.jwt {
+			fail(w, 400, "invalid jwt")
+			return
+		}
+		fv.logins++
+		reply(w, 200, map[string]any{"auth": map[string]any{"client_token": fv.mint(), "lease_duration": fv.loginTTL, "renewable": fv.renewable}})
+		return
+	case "sys/wrapping/unwrap":
+		sid, ok := fv.wrapped[r.Header.Get("X-Vault-Token")]
+		if !ok {
+			fail(w, 400, "wrapping token is not valid or does not exist")
+			return
+		}
+		delete(fv.wrapped, r.Header.Get("X-Vault-Token")) // single use
+		fv.unwraps++
+		reply(w, 200, map[string]any{"data": map[string]any{"secret_id": sid}})
+		return
+	}
+	tok, ok := fv.tokens[r.Header.Get("X-Vault-Token")]
+	if !ok {
+		fail(w, 403, "permission denied")
+		return
+	}
+	switch {
+	case path == "auth/token/lookup-self":
+		reply(w, 200, map[string]any{"data": map[string]any{"policies": tok.policies, "ttl": tok.ttl, "renewable": tok.renewable}})
+	case path == "auth/token/renew-self":
+		fv.renewals++
+		reply(w, 200, map[string]any{"auth": map[string]any{"client_token": r.Header.Get("X-Vault-Token"), "lease_duration": tok.ttl, "renewable": true}})
+	case fv.forbidden[path]:
+		fail(w, 403, "permission denied")
+	case strings.HasPrefix(path, "kv/data/"):
+		d, ok := fv.kv2[strings.TrimPrefix(path, "kv/data/")]
+		if !ok {
+			reply(w, 404, map[string]any{"errors": []string{}})
+			return
+		}
+		reply(w, 200, map[string]any{"request_id": "req-" + path, "data": map[string]any{"data": d, "metadata": map[string]any{"version": 1}}})
+	default:
+		d, ok := fv.kv1[path]
+		if !ok {
+			reply(w, 404, map[string]any{"errors": []string{}})
+			return
+		}
+		reply(w, 200, map[string]any{"request_id": "req-" + path, "data": d})
+	}
+}

@@ -243,6 +243,9 @@ type secretViewResponse struct {
 	secretMetaResponse
 	Consumers []broker.Consumer `json:"consumers,omitempty"`
 	InUse     bool              `json:"in_use"`
+	// Backend is set for a ref on an external backend (F9.1). Such a ref is
+	// listed because something references it; opslifyd never enumerates Vault.
+	Backend string `json:"backend,omitempty"`
 }
 
 func secretViewResp(v broker.SecretView) secretViewResponse {
@@ -250,6 +253,7 @@ func secretViewResp(v broker.SecretView) secretViewResponse {
 		secretMetaResponse: secretMetaResp(v.SecretMeta),
 		Consumers:          v.Consumers,
 		InUse:              v.InUse,
+		Backend:            v.Backend,
 	}
 }
 

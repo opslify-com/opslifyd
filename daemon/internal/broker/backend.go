@@ -67,6 +67,10 @@ type SecretMeta struct {
 	LastUsed time.Time `json:"last_used,omitempty"`
 	// RotatedAt is when the value was last replaced in place under the same ref.
 	RotatedAt time.Time `json:"rotated_at,omitempty"`
+	// BackendRequestID is the external backend's own id for the read that
+	// produced this value (Vault's request_id), carried into the cred.resolve
+	// event so the two audit logs can be joined (F9.5). Never serialised.
+	BackendRequestID string `json:"-"`
 }
 
 // PutMeta is the metadata a caller supplies when storing a secret. Created is
