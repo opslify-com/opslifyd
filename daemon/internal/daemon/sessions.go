@@ -729,6 +729,8 @@ func writeSessionError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusConflict, "policy", err.Error())
 	case errors.Is(err, session.ErrApprovalInvalidDecision):
 		writeAPIError(w, http.StatusBadRequest, "input", err.Error())
+	case errors.Is(err, session.ErrCredUnavailable):
+		writeAPIError(w, http.StatusServiceUnavailable, "cred", err.Error())
 	case errors.Is(err, session.ErrPolicyDenied), errors.Is(err, session.ErrPolicyApproval):
 		// F4.2: a policy-layer refusal (exec classified deny/needs_approval, or a
 		// spin-up whose tier the policy forbids). 403 with layer "policy" so the CLI

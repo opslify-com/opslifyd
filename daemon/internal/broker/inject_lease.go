@@ -54,7 +54,9 @@ func (in *Injector) injectDynamic(ctx context.Context, rec *trace.Recorder, sess
 		return false
 	}
 	if grant.Provider != "aws" {
-		si.Warnings = append(si.Warnings, fmt.Sprintf("cred %q not injected: dynamic credentials for provider %q are not injected yet (F9.3 injects aws; database lands next)", grant.Name, grant.Provider))
+		// Not injected at session create, and never into every exec: a dynamic
+		// non-AWS credential (database engine) is leased at exec time and injected
+		// only into the commands the daemon policy's cred_env names (session pkg).
 		return true
 	}
 	if endpointBase == "" || in.server == nil {

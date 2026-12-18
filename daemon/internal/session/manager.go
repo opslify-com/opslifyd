@@ -96,6 +96,11 @@ var (
 	// human approval loop is F4.3; for F4.2 this is a distinct-reason refusal (no
 	// spawn, no hang) that carries the seam F4.3 will turn into a pause.
 	ErrPolicyApproval = errors.New("session: policy requires approval")
+	// ErrCredUnavailable is returned when an exec that policy cred_env names
+	// cannot get its leased credential (backend sealed, unreachable, denied). The
+	// exec is NOT spawned without it: running the command unauthenticated would
+	// hide the real failure. CRED-layer.
+	ErrCredUnavailable = errors.New("session: credential unavailable")
 )
 
 // ManagerConfig carries the non-secret settings a Manager needs to realise
@@ -837,7 +842,10 @@ func (m *Manager) registerReady(s *Session, origin string) error {
 	// session.start, and its payload carries the session-binding fields the chain
 	// root commits to (image_digest + toolchain_lock_hash + policy_hash slot).
 	if m.trace != nil {
-		s.rec = trace.NewRecorder(m.trace, s.ID, m.redactor, m.clock.Now)
+		// F9.3: a per-session literal layer over the pattern redactor, so leased
+		// credentials injected into an exec are scrubbed from this session's trace.
+		s.literals = trace.NewLiteralRedactor(m.redactor)
+		s.rec = trace.NewRecorder(m.trace, s.ID, s.literals, m.clock.Now)
 		if err := s.rec.Emit(context.Background(), trace.TypeSessionStart, map[string]any{
 			"schema_version":      trace.SchemaVersion,
 			"tier":                string(s.Tier),
@@ -1446,11 +1454,23 @@ func (m *Manager) RegistryAllowed(ecosystem, name string) (configured, allowed b
 // It performs NO policy classification — the caller has already decided to spawn.
 func (m *Manager) runExec(ctx context.Context, id string, rt runtime.Runtime, handle runtime.ContainerHandle, rec *trace.Recorder, opts ExecOptions, sink ExecSink) error {
 	start := m.clock.Now()
+	// F9.3: a command the policy's cred_env names gets its leased credential as
+	// env for THIS exec only. Resolved before exec.start so the event records
+	// which refs were injected (refs only), and before spawn so a credential
+	// failure never runs the command unauthenticated.
+	dynEnv, dynRefs, derr := m.execCredEnv(ctx, id, rec, opts.Argv)
+	if derr != nil {
+		return derr
+	}
 	if rec != nil {
-		_ = rec.Emit(ctx, trace.TypeExecStart, map[string]any{
+		payload := map[string]any{
 			"argv": opts.Argv,
 			"cwd":  opts.Cwd,
-		})
+		}
+		if len(dynRefs) > 0 {
+			payload["cred_env"] = dynRefs
+		}
+		_ = rec.Emit(ctx, trace.TypeExecStart, payload)
 	}
 
 	// F5.1: merge the session's injected credential env into this exec. credEnv holds
@@ -1465,8 +1485,8 @@ func (m *Manager) runExec(ctx context.Context, id string, rt runtime.Runtime, ha
 	}
 	m.mu.Unlock()
 	env := opts.Env
-	if len(credEnv) > 0 {
-		env = append(append([]string(nil), opts.Env...), credEnv...)
+	if len(credEnv) > 0 || len(dynEnv) > 0 {
+		env = append(append(append([]string(nil), opts.Env...), credEnv...), dynEnv...)
 	}
 
 	req := runtime.ExecRequest{
@@ -1572,6 +1592,7 @@ func (m *Manager) teardown(ctx context.Context, s *Session, snapshot bool, reaso
 	// map, so a lease racing teardown is revoked by Acquire itself. This runs
 	// before session.end so each cred.revoke lands in the session's own chain.
 	// A failed revoke stays pending in the lease manager and is retried.
+	s.dropDBCreds()
 	if m.leases != nil {
 		if err := m.leases.RevokeSession(ctx, s.rec, s.ID); err != nil {
 			m.log.Warn("session: lease revocation incomplete; pending revocations will be retried", "session", s.ID, "err", err)

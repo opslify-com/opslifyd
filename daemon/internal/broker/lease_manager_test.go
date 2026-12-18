@@ -375,13 +375,13 @@ func TestNearExpiryFetchReleasesAndRevokesTheOldLease(t *testing.T) {
 	}
 }
 
-func TestDynamicNonAWSFailsClosedForNow(t *testing.T) {
+func TestDynamicNonAWSIsNotInjectedAtCreate(t *testing.T) {
 	f := newLeaseFixture(t)
 	f.setLive("s1", time.Hour)
 	in := NewInjector(NewBroker(f.lm.reg), NewCredServer(nil), "http://10.0.0.1:9000", 0, nil)
 	in.SetLeases(f.lm)
 	si, _ := in.InjectSession(context.Background(), nil, "s1", []policy.Cred{{Name: "vault:aws/creds/db", Provider: "postgres"}})
-	if len(si.Env) != 0 || len(si.Warnings) != 1 || f.be.next != 0 {
+	if len(si.Env) != 0 || len(si.Warnings) != 0 || f.be.next != 0 {
 		t.Fatalf("env=%v warnings=%v leases=%d", si.Env, si.Warnings, f.be.next)
 	}
 }

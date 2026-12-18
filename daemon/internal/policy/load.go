@@ -196,6 +196,34 @@ func validateSemantics(m *yaml.Node, p Policy, verr *ValidationError) {
 			verr.add(lineOf(m, "dry_run"), fmt.Sprintf("dry_run[%d] %q: preview command is required", i, rule.Pattern))
 		}
 	}
+	// cred_env (F9.3)
+	for i, r := range p.CredEnv {
+		at := lineOf(m, "cred_env")
+		if _, err := secretref.Parse(r.Ref); err != nil || !strings.ContainsRune(r.Ref, ':') {
+			verr.add(at, fmt.Sprintf("cred_env[%d]: ref %q must be a backend-prefixed dynamic ref (e.g. vault:database/creds/<role>)", i, r.Ref))
+		}
+		if len(r.Execs) == 0 {
+			verr.add(at, fmt.Sprintf("cred_env[%d] %q: execs is required — a credential is injected only into the commands named here", i, r.Ref))
+		}
+		for _, re := range r.Execs {
+			if strings.TrimSpace(re) == "" {
+				verr.add(at, fmt.Sprintf("cred_env[%d] %q: empty exec pattern", i, r.Ref))
+			} else if _, err := regexp.Compile(re); err != nil {
+				verr.add(at, fmt.Sprintf("cred_env[%d] %q: invalid regex %q: %v", i, r.Ref, re, err))
+			}
+		}
+		if len(r.Env) == 0 {
+			verr.add(at, fmt.Sprintf("cred_env[%d] %q: env is required (e.g. {username: PGUSER, password: PGPASSWORD})", i, r.Ref))
+		}
+		for field, name := range r.Env {
+			if !credFieldRe.MatchString(field) {
+				verr.add(at, fmt.Sprintf("cred_env[%d] %q: field %q is not a credential field name", i, r.Ref, field))
+			}
+			if err := checkCredEnvName(name); err != nil {
+				verr.add(at, fmt.Sprintf("cred_env[%d] %q: %v", i, r.Ref, err))
+			}
+		}
+	}
 	// creds
 	for i, c := range p.Creds {
 		if strings.TrimSpace(c.Name) == "" {

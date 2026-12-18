@@ -14,6 +14,8 @@ import (
 
 // leaser is a minimal leasing backend: every path is dynamic.
 type leaser struct {
+	value   func(n int) string // the leased credential JSON; nil = an aws-shaped one
+	static  bool               // report refs as NOT dynamic
 	mu      sync.Mutex
 	n       int
 	ttls    []time.Duration
@@ -28,14 +30,18 @@ func (l *leaser) Put(context.Context, string, []byte, broker.PutMeta, bool) erro
 }
 func (l *leaser) List(context.Context) ([]broker.SecretMeta, error) { return nil, nil }
 func (l *leaser) Delete(context.Context, string) error              { return broker.ErrUnsupported }
-func (l *leaser) IsDynamic(context.Context, string) (bool, error)   { return true, nil }
+func (l *leaser) IsDynamic(context.Context, string) (bool, error)   { return !l.static, nil }
 func (l *leaser) Lease(_ context.Context, ref string, ttl time.Duration) ([]byte, broker.Lease, broker.SecretMeta, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.n++
 	l.ttls = append(l.ttls, ttl)
 	now := time.Now()
-	return []byte(`{"access_key":"A","secret_key":"S"}`),
+	v := `{"access_key":"A","secret_key":"S"}`
+	if l.value != nil {
+		v = l.value(l.n)
+	}
+	return []byte(v),
 		broker.Lease{ID: fmt.Sprintf("lease-%d", l.n), IssuedAt: now, ExpiresAt: now.Add(time.Hour)},
 		broker.SecretMeta{Ref: ref}, nil
 }

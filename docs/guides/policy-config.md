@@ -38,6 +38,33 @@ approval_required:
 | `strict_exec` | `true` = allowlist-only exec; `false` (default) = allow-with-approval. |
 | `allow.exec` / `allow.kubectl` / `allow.terraform` | Positive allow sets (narrowing shrinks them). |
 | `dry_run` | Preview-rewrite rules for destructive commands (daemon-authoritative). |
+| `cred_env` | Which commands receive a per-session **dynamic** database credential as env, and under which names (daemon-authoritative). |
+
+## Credential refs on external backends
+
+A `creds` name can point at an external backend with a prefix: `vault:kv/data/ci/gitlab#token`. A bare name (`gitlab-token`) means the local vault, as before. The prefix is part of the grant: `local:x` never authorises `vault:x`. Add backends with `opslify backend add`; a policy file cannot define one.
+
+## Database credentials for named commands (`cred_env`)
+
+Vault's database engine mints a username and password per lease. opslifyd leases one the first time a command named here runs in a session, injects it into **that command only**, and revokes the lease when the session ends:
+
+```yaml
+creds:
+  - name: vault:database/creds/readonly
+    provider: postgres
+cred_env:
+  - ref: vault:database/creds/readonly
+    execs: ["^psql( |$)", "^pg_dump "]       # matched against the joined argv, like allow.exec
+    env: {username: PGUSER, password: PGPASSWORD}
+```
+
+- Only the daemon policy can set `cred_env`; a workspace or project layer's copy is ignored and reported.
+- Only **dynamic** refs are injected. A stored secret named here is refused: a durable secret does not belong in a process environment.
+- Variables that change how a process runs or connects (`PATH`, `LD_*`, proxy and CA variables, …) cannot be used as names.
+- If the credential cannot be leased (Vault sealed, denied, missing field) the command does not run.
+
+!!! warning "Weaker than header injection"
+    The credential is visible to the process it is injected into, so an agent that can read that process's environment can read it. It is per-session, limited by the Vault role, scrubbed from the trace, and revoked at session end. A database proxy that keeps the password out of the sandbox entirely is planned as a later connection kind.
 
 ## Validate before applying
 

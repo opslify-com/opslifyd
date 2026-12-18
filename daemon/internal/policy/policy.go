@@ -52,6 +52,29 @@ type Policy struct {
 	// true = WARN (the gate is still offered, flagged preview-failed). It is
 	// daemon-authoritative like DryRun. omitempty keeps the default hash stable.
 	DryRunWarnOnFailure bool `json:"dry_run_warn_on_failure,omitempty" yaml:"dry_run_warn_on_failure,omitempty"`
+
+	// CredEnv (F9.3) names which execs receive a per-session DYNAMIC credential
+	// (Vault database engine) as process env, and under which variable names.
+	// It is DAEMON-AUTHORITATIVE like DryRun: a workspace or project layer's
+	// cred_env is ignored, because routing a password into a command is a
+	// widening an agent-writable file must never be able to make. omitempty keeps
+	// the default policy_hash stable.
+	CredEnv []CredEnvRule `json:"cred_env,omitempty" yaml:"cred_env,omitempty"`
+}
+
+// CredEnvRule injects one leased credential into the execs that match it.
+// The credential is visible to that process (env), which is weaker than
+// header injection; it is per-session, scoped by the Vault role, and revoked
+// when the session ends.
+type CredEnvRule struct {
+	// Ref is a dynamic secret ref, e.g. vault:database/creds/readonly. It must
+	// also be granted in creds.
+	Ref string `json:"ref" yaml:"ref"`
+	// Execs are regexes matched against the joined argv (as allow.exec).
+	Execs []string `json:"execs" yaml:"execs"`
+	// Env maps a field of the leased credential to an env var name, e.g.
+	// {username: PGUSER, password: PGPASSWORD}.
+	Env map[string]string `json:"env" yaml:"env"`
 }
 
 // DryRunRule maps a command pattern to a preview command prefix (F4.4). Pattern
@@ -178,6 +201,7 @@ func (p Policy) normalize() Policy {
 	p.Egress.Domains = sortedSet(p.Egress.Domains)
 	p.Creds = sortedCreds(p.Creds)
 	p.DryRun = sortedDryRun(p.DryRun)
+	p.CredEnv = sortedCredEnv(p.CredEnv)
 	return p
 }
 
@@ -237,3 +261,7 @@ func canonicalCred(c Cred) Cred {
 	}
 	return c
 }
+
+// CanonicalRef returns the canonical form of a secret ref, or ref unchanged
+// when it does not parse.
+func CanonicalRef(ref string) string { return secretref.CanonicalOrSelf(ref) }

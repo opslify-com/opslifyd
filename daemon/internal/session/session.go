@@ -1,6 +1,7 @@
 package session
 
 import (
+	"sync"
 	"time"
 
 	"github.com/opslify-com/opslifyd/internal/policy"
@@ -128,6 +129,14 @@ type Session struct {
 	// short-lived, agent-visible token. Set once at registerReady (under the Manager
 	// mutex) and read on the exec hot path under the same mutex.
 	credEnv []string
+
+	// literals is this session's F9.3 literal redactor (wraps the daemon's pattern
+	// redactor); leased credentials injected into an exec are added to it.
+	literals *trace.LiteralRedactor
+	// dbMu guards dbCreds: the F9.3 leased credentials cached for this session,
+	// by ref, reused across execs until near expiry and dropped at teardown.
+	dbMu    sync.Mutex
+	dbCreds map[string]*leasedCred
 
 	// egress is the F5.7 per-session credential-blind HTTP egress handle: the live
 	// egressproxy.Proxy's listener + its per-session CA. Non-nil only when the

@@ -83,6 +83,12 @@ func Resolve(daemon, workspace Policy) Resolved {
 	if len(w.DryRun) > 0 {
 		notes = append(notes, "dry_run: workspace rules ignored (dry_run is daemon-authoritative)")
 	}
+	// cred_env (F9.3) is daemon-authoritative for the same reason: it decides
+	// which commands receive a credential in their environment.
+	out.CredEnv = append([]CredEnvRule(nil), d.CredEnv...)
+	if len(w.CredEnv) > 0 {
+		notes = append(notes, "cred_env: workspace rules ignored (cred_env is daemon-authoritative)")
+	}
 
 	n := out.normalize()
 	return Resolved{Policy: n, Hash: hashOf(n), Notes: notes}
