@@ -63,6 +63,7 @@ type Backend struct {
 // disk, never logged, never in an error string, never in a response.
 type tokenState struct {
 	value     string
+	accessor  string    // F9.5: hashed into cred.resolve; never recorded raw
 	expires   time.Time // zero = does not expire
 	renewable bool
 }
@@ -190,7 +191,7 @@ func (b *Backend) Get(ctx context.Context, ref string) ([]byte, broker.SecretMet
 	if err != nil {
 		return nil, broker.SecretMeta{}, err
 	}
-	return value, broker.SecretMeta{Ref: ref, BackendRequestID: resp.RequestID}, nil
+	return value, b.correlation(ctx, broker.SecretMeta{Ref: ref}, path, resp), nil
 }
 
 // Put is refused: opslifyd reads from Vault; Vault's own tooling writes it.
@@ -331,15 +332,21 @@ func (b *Backend) sysHealth(ctx context.Context) (string, string) {
 
 // token returns a usable token, logging in (single-flight) if needed.
 func (b *Backend) token(ctx context.Context) (string, error) {
+	st, err := b.tokenState(ctx)
+	return st.value, err
+}
+
+// tokenState returns the usable token with its accessor, logging in if needed.
+func (b *Backend) tokenState(ctx context.Context) (tokenState, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.tok.usable(b.now()) {
-		return b.tok.value, nil
+		return b.tok, nil
 	}
 	if err := b.loginLocked(ctx); err != nil {
-		return "", err
+		return tokenState{}, err
 	}
-	return b.tok.value, nil
+	return b.tok, nil
 }
 
 // authed performs a token-authenticated request. On permission_denied it checks
@@ -347,11 +354,15 @@ func (b *Backend) token(ctx context.Context) (string, error) {
 // then does it re-login and retry once. A genuinely forbidden path does not
 // trigger a login, so a bad grant cannot turn into a login storm.
 func (b *Backend) authed(ctx context.Context, method, path string, body any) (*vaultResponse, error) {
-	tok, err := b.token(ctx)
+	st, err := b.tokenState(ctx)
 	if err != nil {
 		return nil, err
 	}
+	tok := st.value
 	resp, err := b.request(ctx, method, path, tok, body)
+	if err == nil {
+		resp.accessor = st.accessor
+	}
 	if broker.ReasonOf(err) != broker.ReasonPermissionDenied {
 		return resp, err
 	}
@@ -363,16 +374,22 @@ func (b *Backend) authed(ctx context.Context, method, path string, body any) (*v
 		b.tok = tokenState{}
 	}
 	b.mu.Unlock()
-	tok, lerr := b.token(ctx)
+	st, lerr := b.tokenState(ctx)
 	if lerr != nil {
 		return nil, lerr
 	}
-	return b.request(ctx, method, path, tok, body)
+	resp, err = b.request(ctx, method, path, st.value, body)
+	if err == nil {
+		resp.accessor = st.accessor
+	}
+	return resp, err
 }
 
 // loginLocked authenticates with the configured machine identity, then looks
 // the token up to learn its TTL and to REFUSE a root token. b.mu must be held.
 func (b *Backend) loginLocked(ctx context.Context) (err error) {
+	// A login serves every session, so it is labelled with none (F9.5).
+	ctx = broker.WithSessionID(ctx, "")
 	defer func() {
 		b.authErr = err
 		if err != nil {
@@ -429,7 +446,8 @@ func (b *Backend) loginLocked(ctx context.Context) (err error) {
 	if policies := stringList(look.Data["policies"]); slices.Contains(policies, "root") {
 		return errors.New("refusing a root token: give opslifyd a role with read access to specific paths only")
 	}
-	st := tokenState{value: tok, renewable: boolOf(look.Data["renewable"])}
+	accessor, _ := look.Data["accessor"].(string)
+	st := tokenState{value: tok, accessor: accessor, renewable: boolOf(look.Data["renewable"])}
 	if ttl := intOf(look.Data["ttl"]); ttl > 0 {
 		st.expires = b.now().Add(time.Duration(ttl) * time.Second)
 	}
@@ -568,6 +586,8 @@ type vaultResponse struct {
 		Renewable     bool   `json:"renewable"`
 	} `json:"auth"`
 	Errors []string `json:"errors"`
+
+	accessor string // accessor of the token that made the request (F9.5)
 }
 
 func (r *vaultResponse) clientToken() (string, error) {
@@ -585,6 +605,29 @@ func (b *Backend) headers(req *http.Request, token string) {
 	if b.cfg.Namespace != "" {
 		req.Header.Set("X-Vault-Namespace", b.cfg.Namespace)
 	}
+	// F9.5: label the request with its opslify session, per request, so Vault's
+	// audit device can be filtered by session (once the header is configured
+	// for auditing; see docs/guides/verify-audit.md).
+	if sid := broker.SessionIDFrom(req.Context()); sid != "" {
+		req.Header.Set(SessionHeader, sid)
+	}
+}
+
+// SessionHeader carries the opslify session id on every Vault request made for
+// a session.
+const SessionHeader = "X-Opslify-Session"
+
+// correlation fills the F9.5 fields of a read's metadata: the backend-side
+// path, its engine mount (best effort, from the cached mount lookup) and the
+// request id and token accessor Vault's audit device records for the read.
+func (b *Backend) correlation(ctx context.Context, meta broker.SecretMeta, path string, resp *vaultResponse) broker.SecretMeta {
+	meta.Path = path
+	meta.BackendRequestID = resp.RequestID
+	meta.TokenAccessor = resp.accessor
+	if mp, _, err := b.mountOf(ctx, path); err == nil {
+		meta.Mount = mp
+	}
+	return meta
 }
 
 // request performs one Vault API call and maps failures to typed reasons. Error

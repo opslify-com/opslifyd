@@ -4,10 +4,13 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"os"
 
 	"github.com/opslify-com/opslifyd/internal/daemon"
 	"github.com/opslify-com/opslifyd/internal/install"
 	"github.com/opslify-com/opslifyd/internal/trace"
+	"github.com/opslify-com/opslifyd/internal/vaultaudit"
 	"github.com/spf13/cobra"
 )
 
@@ -23,6 +26,7 @@ func verifyCmd() *cobra.Command {
 		socket      string
 		pubkeyPath  string
 		fingerprint string
+		vaultAudit  string
 	)
 	cmd := &cobra.Command{
 		Use:   "verify <session>",
@@ -62,7 +66,12 @@ func verifyCmd() *cobra.Command {
 				sealed = fmt.Sprintf("sealed + signature valid against trusted identity %s", tr.Seal.PubKeyFingerprint)
 			}
 			fmt.Fprintf(out, "OK: session %s verified — %d events, chain intact, %s\n", id, res.Events, sealed)
-			return nil
+			if vaultAudit == "" {
+				return nil
+			}
+			// F9.5: cross-check against Vault's own audit log. Only after the chain
+			// verified: correlating an altered trace would prove nothing.
+			return checkVaultAudit(out, errOut, id, tr.Events, vaultAudit)
 		},
 	}
 	cmd.Flags().StringVar(&socket, "socket", daemon.DefaultSocketPath, "daemon Unix socket path")
@@ -71,7 +80,44 @@ func verifyCmd() *cobra.Command {
 	cmd.Flags().StringVar(&fingerprint, "fingerprint", "",
 		"pin the trusted daemon identity by fingerprint (16 hex chars) instead of a key file; "+
 			"a 64-bit anchor — weaker than --pubkey (full 256-bit key equality), which is the recommended guard")
+	cmd.Flags().StringVar(&vaultAudit, "vault-audit", "",
+		"also check every Vault read in the session against this Vault file-audit log (JSON lines; offline, no Vault connection)")
 	return cmd
+}
+
+// checkVaultAudit reports, for each external-backend read in the trace, whether
+// Vault's audit log holds a matching successful response record.
+func checkVaultAudit(out, errOut io.Writer, sessionID string, events []trace.Event, path string) error {
+	reads := vaultaudit.Reads(events)
+	if len(reads) == 0 {
+		fmt.Fprintf(out, "VAULT AUDIT: session %s made no Vault reads; nothing to correlate\n", sessionID)
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		fmt.Fprintf(errOut, "cannot read the Vault audit log: %v\n", err)
+		return &exitCodeError{code: 1}
+	}
+	defer f.Close()
+	log, err := vaultaudit.Parse(f, vaultaudit.Want(reads))
+	if err != nil {
+		fmt.Fprintf(errOut, "cannot parse the Vault audit log: %v\n", err)
+		return &exitCodeError{code: 1}
+	}
+	rep := vaultaudit.Correlate(sessionID, reads, log)
+	for _, r := range rep.Results {
+		if r.OK {
+			fmt.Fprintf(out, "  matched    seq %-4d %s  request %s\n", r.Seq, r.Ref, r.RequestID)
+			continue
+		}
+		fmt.Fprintf(out, "  UNMATCHED  seq %-4d %s  %s: %s\n", r.Seq, r.Ref, r.Problem, r.Detail)
+	}
+	if !rep.OK() {
+		fmt.Fprintf(errOut, "VAULT AUDIT: session %s — %d/%d Vault reads matched in %s\n", sessionID, rep.Matched(), len(rep.Results), path)
+		return &exitCodeError{code: 1}
+	}
+	fmt.Fprintf(out, "VAULT AUDIT: session %s — %d/%d Vault reads matched in %s\n", sessionID, rep.Matched(), len(rep.Results), path)
+	return nil
 }
 
 // resolveTrustedPub obtains the trusted daemon public key out-of-band, in

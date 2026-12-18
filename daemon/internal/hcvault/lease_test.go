@@ -3,6 +3,7 @@ package hcvault
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,7 +38,7 @@ func TestAWSLeaseRequestsTheSessionTTL(t *testing.T) {
 	if l.ID != "aws/creds/deploy/lease-1" || l.TTL() != 900*time.Second || !l.Renewable {
 		t.Fatalf("lease = %+v", l)
 	}
-	if meta.Provider != "aws" || meta.BackendRequestID != "req-lease" {
+	if meta.Provider != "aws" || !strings.HasPrefix(meta.BackendRequestID, "req-") {
 		t.Fatalf("meta = %+v", meta)
 	}
 	fv.mu.Lock()

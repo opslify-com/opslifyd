@@ -62,6 +62,14 @@ func (r *Recorder) Emit(ctx context.Context, evType EventType, payload map[strin
 	})
 }
 
+// SessionID returns the session the recorder writes for ("" on a nil recorder).
+func (r *Recorder) SessionID() string {
+	if r == nil {
+		return ""
+	}
+	return r.sessionID
+}
+
 // Seal seals the session's chain. On a nil recorder it is a no-op returning a
 // zero Signature.
 func (r *Recorder) Seal(ctx context.Context) (Signature, error) {

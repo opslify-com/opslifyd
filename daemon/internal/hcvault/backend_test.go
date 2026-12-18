@@ -61,7 +61,7 @@ func TestAppRoleLoginAndKV2FieldRead(t *testing.T) {
 	if string(v) != "glpat-SEEDED-VALUE" {
 		t.Fatalf("value = %q", v)
 	}
-	if meta.BackendRequestID != "req-kv/data/ci/gitlab" {
+	if !strings.HasPrefix(meta.BackendRequestID, "req-") || meta.Path != "kv/data/ci/gitlab" || meta.Mount != "kv/" || meta.TokenAccessor == "" {
 		t.Fatalf("request id not carried for audit correlation: %q", meta.BackendRequestID)
 	}
 }

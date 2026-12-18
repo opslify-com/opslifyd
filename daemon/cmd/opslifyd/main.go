@@ -116,6 +116,12 @@ func run() error {
 	// backends are read-only; writes and deletes reach the local vault only.
 	backends := broker.NewBackendRegistry(vault)
 	brk := broker.NewBroker(backends)
+	// F9.5: Vault token accessors are recorded only as an HMAC keyed from the
+	// daemon identity, so they correlate across events but cannot be used to look
+	// up or revoke the daemon's token.
+	if err := setAccessorKey(cfg, brk); err != nil {
+		return err
+	}
 	backendSvc, err := buildBackendService(cfg, *configPath, backends, vault, log)
 	if err != nil {
 		return err
@@ -297,6 +303,21 @@ func buildRegistryInject(cfg install.Config, brk *broker.Broker, log *slog.Logge
 // hard-spec resource caps (pids 256, mem 2G, cpu 2) so no session is unbounded,
 // derives the state dir alongside the workspace root (durable across restarts
 // for orphan reconciliation), and parses the configured idle TTL.
+// setAccessorKey derives the vault_accessor_hmac key from the daemon identity
+// (the same key the trace is sealed with; buildTraceSink has already required it).
+func setAccessorKey(cfg install.Config, brk *broker.Broker) error {
+	keyPath := cfg.IdentityKey
+	if keyPath == "" {
+		keyPath = install.DefaultIdentityKeyPath
+	}
+	priv, _, err := install.LoadSigningKey(keyPath)
+	if err != nil {
+		return fmt.Errorf("opslifyd: load identity for the accessor hmac key: %w", err)
+	}
+	brk.SetAccessorKey(broker.DeriveAccessorKey(priv.Seed()))
+	return nil
+}
+
 // buildTraceSink wires the F3.2 DURABLE trace sink: an append-only per-session log
 // (the local source of truth, replayable across a daemon restart) plus the
 // optional resumable cloud uploader. It seals with the daemon Ed25519 identity

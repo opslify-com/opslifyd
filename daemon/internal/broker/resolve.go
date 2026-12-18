@@ -16,7 +16,8 @@ import (
 // policy-granted session, injects it executor-side, and zeroes it — the value is
 // never handed to the sandbox or any external caller.
 type Broker struct {
-	backend SecretBackend
+	backend     SecretBackend
+	accessorKey []byte // F9.5: hashes backend token accessors for the trace
 }
 
 // NewBroker wraps a backend. A nil backend yields a broker whose Resolve always
@@ -40,6 +41,10 @@ func NewBroker(backend SecretBackend) *Broker {
 //
 // The caller SHOULD Zeroize the returned value after use.
 func (b *Broker) Resolve(ctx context.Context, rec *trace.Recorder, grants []policy.Cred, ref string) ([]byte, SecretMeta, error) {
+	if SessionIDFrom(ctx) == "" {
+		// F9.5: label the backend request with the session it is made for.
+		ctx = WithSessionID(ctx, rec.SessionID())
+	}
 	grant, granted := matchGrant(grants, ref)
 	if !granted {
 		// Deny-by-default: no value is fetched, none is returned. Audit the denial
@@ -126,6 +131,7 @@ func (b *Broker) auditWith(ctx context.Context, rec *trace.Recorder, meta Secret
 	if meta.BackendRequestID != "" {
 		payload["backend_request_id"] = meta.BackendRequestID
 	}
+	b.correlationFields(payload, meta)
 	for k, v := range extra {
 		payload[k] = v
 	}

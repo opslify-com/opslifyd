@@ -39,6 +39,32 @@ type fakeVault struct {
 	leaseN     int
 	awsTTLs    []string
 	revokes    int
+	reqN       int
+	auditLog   []map[string]any // file-audit-device style response records
+	seen       []seenRequest    // every request, with its session header
+}
+
+type seenRequest struct {
+	path, session string
+}
+
+// audit appends a Vault file-audit "response" record for a served read.
+func (fv *fakeVault) audit(r *http.Request, path, rid string) {
+	headers := map[string]any{}
+	if sid := r.Header.Get("X-Opslify-Session"); sid != "" {
+		headers["x-opslify-session"] = []string{sid}
+	}
+	fv.auditLog = append(fv.auditLog, map[string]any{
+		"type": "response", "time": "2026-12-18T10:00:00Z", "error": "",
+		"auth":     map[string]any{"accessor": "hmac-sha256:vault-side", "client_token": "hmac-sha256:vault-side"},
+		"request":  map[string]any{"id": rid, "operation": "read", "path": path, "headers": headers, "namespace": map[string]any{"id": "root"}},
+		"response": map[string]any{"data": map[string]any{"value": "hmac-sha256:vault-side"}},
+	})
+}
+
+func (fv *fakeVault) rid() string {
+	fv.reqN++
+	return fmt.Sprintf("req-%d", fv.reqN)
 }
 
 type fakeToken struct {
@@ -108,6 +134,7 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 		fv.namespaces = append(fv.namespaces, ns)
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/v1/")
+	fv.seen = append(fv.seen, seenRequest{path: path, session: r.Header.Get("X-Opslify-Session")})
 	if path == "sys/health" {
 		if fv.sealed {
 			w.WriteHeader(503)
@@ -162,7 +189,8 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case path == "auth/token/lookup-self":
-		reply(w, 200, map[string]any{"data": map[string]any{"policies": tok.policies, "ttl": tok.ttl, "renewable": tok.renewable}})
+		reply(w, 200, map[string]any{"data": map[string]any{"policies": tok.policies, "ttl": tok.ttl, "renewable": tok.renewable,
+			"accessor": "SEEDED-ACCESSOR-" + strings.TrimPrefix(r.Header.Get("X-Vault-Token"), "hvs.")}})
 	case path == "auth/token/renew-self":
 		fv.renewals++
 		reply(w, 200, map[string]any{"auth": map[string]any{"client_token": r.Header.Get("X-Vault-Token"), "lease_duration": tok.ttl, "renewable": true}})
@@ -195,7 +223,9 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(path, "database/") {
 			data = map[string]any{"username": fmt.Sprintf("v-opslify-%d", fv.leaseN), "password": "SEEDED-DBPW"}
 		}
-		reply(w, 200, map[string]any{"request_id": "req-lease", "lease_id": id, "lease_duration": 900, "renewable": true, "data": data})
+		rid := fv.rid()
+		fv.audit(r, path, rid)
+		reply(w, 200, map[string]any{"request_id": rid, "lease_id": id, "lease_duration": 900, "renewable": true, "data": data})
 	case fv.forbidden[path]:
 		fail(w, 403, "permission denied")
 	case strings.HasPrefix(path, "kv/data/"):
@@ -204,13 +234,17 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 			reply(w, 404, map[string]any{"errors": []string{}})
 			return
 		}
-		reply(w, 200, map[string]any{"request_id": "req-" + path, "data": map[string]any{"data": d, "metadata": map[string]any{"version": 1}}})
+		rid := fv.rid()
+		fv.audit(r, path, rid)
+		reply(w, 200, map[string]any{"request_id": rid, "data": map[string]any{"data": d, "metadata": map[string]any{"version": 1}}})
 	default:
 		d, ok := fv.kv1[path]
 		if !ok {
 			reply(w, 404, map[string]any{"errors": []string{}})
 			return
 		}
-		reply(w, 200, map[string]any{"request_id": "req-" + path, "data": d})
+		rid := fv.rid()
+		fv.audit(r, path, rid)
+		reply(w, 200, map[string]any{"request_id": rid, "data": d})
 	}
 }

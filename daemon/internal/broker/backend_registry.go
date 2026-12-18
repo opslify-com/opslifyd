@@ -191,6 +191,9 @@ func (r *BackendRegistry) Get(ctx context.Context, ref string) ([]byte, SecretMe
 		return nil, SecretMeta{}, err
 	}
 	meta.Ref = p.String()
+	if !p.IsLocal() {
+		meta.Backend = p.Backend
+	}
 	return v, meta, nil
 }
 

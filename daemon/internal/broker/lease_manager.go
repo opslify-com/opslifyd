@@ -163,6 +163,7 @@ func (lm *LeaseManager) IsDynamic(ctx context.Context, ref string) (bool, error)
 // Acquire leases a credential for ref on behalf of sessionID. The caller must
 // Zeroize the value and should Release the lease when it replaces it.
 func (lm *LeaseManager) Acquire(ctx context.Context, rec *trace.Recorder, sessionID string, grants []policy.Cred, ref string) ([]byte, Lease, error) {
+	ctx = WithSessionID(ctx, sessionID) // F9.5: the lease request carries its session
 	grant, granted := matchGrant(grants, ref)
 	if !granted {
 		lm.brk.audit(ctx, rec, SecretMeta{Ref: ref}, "deny-by-default", false, "")
@@ -355,7 +356,7 @@ func (lm *LeaseManager) retryPending(ctx context.Context) {
 // revokeOne revokes and records the outcome: a cred.revoke event in the
 // session's chain when there is one, and an audit log line always.
 func (lm *LeaseManager) revokeOne(ctx context.Context, rec *trace.Recorder, l Lease, why string) error {
-	err := lm.reg.Revoke(ctx, l.Backend, l.ID)
+	err := lm.reg.Revoke(WithSessionID(ctx, l.SessionID), l.Backend, l.ID)
 	payload := map[string]any{"backend": l.Backend, "lease_id": l.ID, "ref": l.Ref, "success": err == nil}
 	if why != "" {
 		payload["trigger"] = why

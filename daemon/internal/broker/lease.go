@@ -82,7 +82,7 @@ func (r *BackendRegistry) Lease(ctx context.Context, ref string, ttl time.Durati
 		return nil, Lease{}, SecretMeta{}, err
 	}
 	l.Backend, l.Ref = p.Backend, p.String()
-	meta.Ref = p.String()
+	meta.Ref, meta.Backend = p.String(), p.Backend
 	return v, l, meta, nil
 }
 

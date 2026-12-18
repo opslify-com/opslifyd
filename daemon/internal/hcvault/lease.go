@@ -30,16 +30,15 @@ type mountCache struct {
 	byPath map[string]string // mount path ("aws/") -> type ("aws")
 }
 
-func (c *mountCache) lookup(path string) (string, bool) {
+func (c *mountCache) lookup(path string) (mount, typ string, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	best, typ := "", ""
 	for mp, t := range c.byPath {
-		if strings.HasPrefix(path, mp) && len(mp) > len(best) {
-			best, typ = mp, t
+		if strings.HasPrefix(path, mp) && len(mp) > len(mount) {
+			mount, typ = mp, t
 		}
 	}
-	return typ, best != ""
+	return mount, typ, mount != ""
 }
 
 func (c *mountCache) store(mountPath, typ string) {
@@ -53,20 +52,26 @@ func (c *mountCache) store(mountPath, typ string) {
 
 // mountType returns the secrets-engine type serving path.
 func (b *Backend) mountType(ctx context.Context, path string) (string, error) {
-	if t, ok := b.mounts.lookup(path); ok {
-		return t, nil
+	_, typ, err := b.mountOf(ctx, path)
+	return typ, err
+}
+
+// mountOf returns the mount path ("aws/") and engine type serving path.
+func (b *Backend) mountOf(ctx context.Context, path string) (string, string, error) {
+	if mp, t, ok := b.mounts.lookup(path); ok {
+		return mp, t, nil
 	}
 	resp, err := b.authed(ctx, http.MethodGet, "sys/internal/ui/mounts/"+path, nil)
 	if err != nil {
-		return "", fmt.Errorf("cannot determine the secrets engine for %s: %w", path, err)
+		return "", "", fmt.Errorf("cannot determine the secrets engine for %s: %w", path, err)
 	}
 	typ, _ := resp.Data["type"].(string)
 	mp, _ := resp.Data["path"].(string)
 	if typ == "" || mp == "" {
-		return "", &broker.ResolveError{Reason: broker.ReasonBackendError, Err: fmt.Errorf("vault did not report a mount for %s", path)}
+		return "", "", &broker.ResolveError{Reason: broker.ReasonBackendError, Err: fmt.Errorf("vault did not report a mount for %s", path)}
 	}
 	b.mounts.store(mp, typ)
-	return typ, nil
+	return mp, typ, nil
 }
 
 // IsDynamic reports whether ref is served by a leasing secrets engine.
@@ -119,7 +124,7 @@ func (b *Backend) Lease(ctx context.Context, ref string, ttl time.Duration) ([]b
 		_ = b.Revoke(ctx, resp.LeaseID)
 		return nil, broker.Lease{}, broker.SecretMeta{}, err
 	}
-	return value, l, broker.SecretMeta{Ref: ref, Provider: typ, BackendRequestID: resp.RequestID}, nil
+	return value, l, b.correlation(ctx, broker.SecretMeta{Ref: ref, Provider: typ}, path, resp), nil
 }
 
 // Revoke revokes one lease. A lease Vault no longer knows is already gone.

@@ -71,6 +71,13 @@ type SecretMeta struct {
 	// produced this value (Vault's request_id), carried into the cred.resolve
 	// event so the two audit logs can be joined (F9.5). Never serialised.
 	BackendRequestID string `json:"-"`
+	// F9.5 correlation fields, set for an external-backend read only and never
+	// serialised: the backend name, the engine mount and backend-side path read,
+	// and the accessor of the token that read it (hashed before it is audited).
+	Backend       string `json:"-"`
+	Mount         string `json:"-"`
+	Path          string `json:"-"`
+	TokenAccessor string `json:"-"`
 }
 
 // PutMeta is the metadata a caller supplies when storing a secret. Created is

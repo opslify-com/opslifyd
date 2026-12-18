@@ -26,7 +26,11 @@ import (
 // SchemaVersion is the trace event schema version (shared-engineering §9: the
 // trace schema carries a version). It is recorded in the session.start payload,
 // so the chain root commits to the schema the events were produced under.
-const SchemaVersion = 1
+//
+// v2 (F9.5): cred.resolve of an external-backend read gains backend, mount,
+// path and vault_accessor_hmac. The change is additive: v1 traces verify
+// unchanged, and nothing in the chain check depends on the version.
+const SchemaVersion = 2
 
 // EventType is the discriminator for an event's payload shape.
 type EventType string

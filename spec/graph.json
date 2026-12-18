@@ -1149,7 +1149,7 @@
       "id": "F9.5",
       "phase": "P9",
       "title": "Audit correlation with Vault's audit device",
-      "status": "todo",
+      "status": "qa",
       "owner": "Builder (Go)",
       "depends_on": [
         "F9.2",
