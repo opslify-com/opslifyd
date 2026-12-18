@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/opslify-com/opslifyd/internal/policy"
+	"github.com/opslify-com/opslifyd/internal/secretref"
 )
 
 // Mode is what the proxy does with a target host, decided FAIL-CLOSED from the
@@ -105,7 +106,7 @@ func BuildConfig(resolved policy.Resolved, rules []InjectRule, neverMITM []strin
 	}
 	granted := map[string]struct{}{}
 	for _, c := range resolved.Creds {
-		granted[c.Name] = struct{}{}
+		granted[secretref.CanonicalOrSelf(c.Name)] = struct{}{}
 	}
 	for _, h := range neverMITM {
 		cfg.neverMITM[strings.ToLower(h)] = struct{}{}
@@ -115,7 +116,7 @@ func BuildConfig(resolved policy.Resolved, rules []InjectRule, neverMITM []strin
 		if _, ok := cfg.allow[host]; !ok {
 			continue // fail-closed: host not egress-allowed
 		}
-		if _, ok := granted[r.CredRef]; !ok {
+		if _, ok := granted[secretref.CanonicalOrSelf(r.CredRef)]; !ok {
 			continue // fail-closed: cred not policy-granted
 		}
 		if _, ok := cfg.neverMITM[host]; ok {

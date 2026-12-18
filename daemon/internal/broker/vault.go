@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/opslify-com/opslifyd/internal/secretref"
 )
 
 // DefaultVaultPath is the production vault database path. It sits under the
@@ -316,43 +318,11 @@ func validateMetaField(name, v string) error {
 }
 
 func validRef(ref string) error {
-	if ref == "" {
-		return fmt.Errorf("%w: ref is empty", ErrInvalidInput)
-	}
-	if len(ref) > 256 {
-		return fmt.Errorf("%w: ref too long", ErrInvalidInput)
-	}
-	for _, r := range ref {
-		ok := r == '-' || r == '_' || r == '.' || r == '/' || r == '@' ||
-			(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
-		if !ok {
-			return fmt.Errorf("%w: ref %q has an invalid character (allowed: alnum . _ - / @)", ErrInvalidInput, ref)
-		}
-	}
-	if strings.Contains(ref, "..") {
-		return fmt.Errorf("%w: ref %q contains ..", ErrInvalidInput, ref)
-	}
-	// A ref is a NAME, not a path. A leading slash makes it look absolute
-	// ("/etc/passwd" was previously a legal ref), a trailing slash makes the last
-	// segment empty, and an empty interior segment ("a//b") normalises differently
-	// in different URL parsers — all of which turn a ref back into something
-	// path-shaped, which is the class of bug this function exists to prevent.
-	if strings.HasPrefix(ref, "/") {
-		return fmt.Errorf("%w: ref %q must not start with '/' — a ref is a name, not a path", ErrInvalidInput, ref)
-	}
-	if strings.HasSuffix(ref, "/") {
-		return fmt.Errorf("%w: ref %q must not end with '/'", ErrInvalidInput, ref)
-	}
-	if strings.Contains(ref, "//") {
-		return fmt.Errorf("%w: ref %q must not contain an empty segment", ErrInvalidInput, ref)
-	}
-	// A "." segment is path syntax, not a name. "./tok" and "tok" would address the
-	// same secret while hashing and comparing as different strings, and a URL
-	// parser may collapse one into the other — so two refs could silently be one.
-	for _, seg := range strings.Split(ref, "/") {
-		if seg == "." || seg == ".." {
-			return fmt.Errorf("%w: ref %q contains a %q path segment — a ref is a name, not a path", ErrInvalidInput, ref, seg)
-		}
+	// The rule itself lives in secretref (F9.1) so the policy parser, the backend
+	// registry and the local vault cannot drift apart. Messages keep the broker
+	// sentinel so callers' errors.Is(ErrInvalidInput) still holds.
+	if err := secretref.ValidatePath(ref); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalidInput, strings.TrimPrefix(err.Error(), secretref.ErrInvalid.Error()+": "))
 	}
 	return nil
 }

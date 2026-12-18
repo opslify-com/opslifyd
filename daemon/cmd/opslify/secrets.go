@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/opslify-com/opslifyd/internal/daemon"
+	"github.com/opslify-com/opslifyd/internal/secretref"
 	"github.com/spf13/cobra"
 )
 
@@ -52,6 +53,12 @@ func secretsAddCmd() *cobra.Command {
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ref := args[0]
+
+			// F9.1: opslifyd reads from external backends; it never writes to them.
+			// Refuse before reading a value, so nobody pipes a secret in for nothing.
+			if r, perr := secretref.Parse(ref); perr == nil && !r.IsLocal() {
+				return fmt.Errorf("%s is on backend %q, which opslifyd only reads from — write it with that backend's own tooling (for Vault: `vault kv put`), then grant %s in policy", ref, r.Backend, ref)
+			}
 
 			// The value NEVER comes from argv. It is read from --from-file or stdin, so
 			// it never appears in the process table / shell history / `ps`.

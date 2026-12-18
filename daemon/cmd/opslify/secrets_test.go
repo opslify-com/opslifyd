@@ -767,3 +767,24 @@ func TestDeleteURLFormAndForceSeparator(t *testing.T) {
 		})
 	}
 }
+
+func TestSecretsAddRefusesAnExternalBackendBeforeReadingAValue(t *testing.T) {
+	root := rootCmd()
+	var out bytes.Buffer
+	root.SetOut(&out)
+	root.SetErr(&out)
+	// A reader that fails the test if touched: the refusal must come first.
+	root.SetIn(failingReader{t})
+	root.SetArgs([]string{"secrets", "add", "vault:kv/data/x", "--socket", "/nonexistent.sock"})
+	err := root.Execute()
+	if err == nil || !strings.Contains(err.Error(), "own tooling") {
+		t.Fatalf("err = %v, want a refusal pointing at the backend's own tooling", err)
+	}
+}
+
+type failingReader struct{ t *testing.T }
+
+func (f failingReader) Read([]byte) (int, error) {
+	f.t.Fatal("secrets add read a value for a ref it must refuse")
+	return 0, nil
+}

@@ -188,13 +188,15 @@ func intersectCreds(daemon, workspace []Cred, notes []string) ([]Cred, []string)
 	if workspace == nil {
 		return daemon, notes
 	}
+	// Keyed on the CANONICAL ref (F9.1): "local:x" and "x" are one grant, while
+	// "vault:x" is a different one and is never satisfied by "x".
 	dset := make(map[Cred]struct{}, len(daemon))
 	for _, c := range daemon {
-		dset[c] = struct{}{}
+		dset[canonicalCred(c)] = struct{}{}
 	}
 	var out []Cred
 	for _, c := range workspace {
-		if _, ok := dset[c]; ok {
+		if _, ok := dset[canonicalCred(c)]; ok {
 			out = append(out, c)
 		} else {
 			notes = append(notes, fmt.Sprintf("creds: workspace grant %q (provider %q) not permitted by daemon; dropped", c.Name, c.Provider))

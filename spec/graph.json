@@ -1059,7 +1059,7 @@
       "id": "F9.1",
       "phase": "P9",
       "title": "Backend registry + ref addressing",
-      "status": "todo",
+      "status": "in-progress",
       "owner": "Builder (Go)",
       "depends_on": [
         "F5.6",

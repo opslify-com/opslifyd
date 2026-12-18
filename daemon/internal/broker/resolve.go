@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/opslify-com/opslifyd/internal/policy"
+	"github.com/opslify-com/opslifyd/internal/secretref"
 	"github.com/opslify-com/opslifyd/internal/trace"
 )
 
@@ -71,9 +72,14 @@ func (b *Broker) Resolve(ctx context.Context, rec *trace.Recorder, grants []poli
 
 // matchGrant finds a `creds` grant for ref. A grant matches when its Name equals
 // ref. Deny-by-default: no matching grant => not granted.
+//
+// F9.1: both sides are compared in CANONICAL form, so a grant for "local:x"
+// matches the ref "x" and a grant for "vault:x" matches only "vault:x". The
+// backend prefix is part of the authority.
 func matchGrant(grants []policy.Cred, ref string) (policy.Cred, bool) {
+	ref = secretref.CanonicalOrSelf(ref)
 	for _, g := range grants {
-		if g.Name == ref {
+		if secretref.CanonicalOrSelf(g.Name) == ref {
 			return g, true
 		}
 	}

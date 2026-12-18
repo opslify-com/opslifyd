@@ -109,7 +109,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	brk := broker.NewBroker(vault)
+	// F9.1: every secret path goes through the backend registry, which routes a
+	// ref by its prefix ("vault:kv/data/x#token") and sends bare refs to the local
+	// vault, so refs configured before F9.1 resolve exactly as before. External
+	// backends are read-only; writes and deletes reach the local vault only.
+	backends := broker.NewBackendRegistry(vault)
+	brk := broker.NewBroker(backends)
 
 	// Wire the F5.1 executor-side credential injection: a loopback creds endpoint
 	// (the fully credential-blind AWS container-credentials path) + the injector that
@@ -164,7 +169,7 @@ func run() error {
 
 	// F8.2 connections must exist before the session manager: a session resolves
 	// the connections in force for its scope at create time.
-	connSvc, err := buildConnectionService(cfg, vault, log)
+	connSvc, err := buildConnectionService(cfg, backends, log)
 	if err != nil {
 		return err
 	}
@@ -182,7 +187,7 @@ func run() error {
 	// connections register here later without changing any caller. It is built
 	// over LIVE config and policy rather than cached, so a delete guard can never
 	// consult a stale picture and permit a removal that breaks a running grant.
-	opts, err := buildDaemonOptions(cfg, *socketPath, *socketGroup, verifier, mgr, projects, vault,
+	opts, err := buildDaemonOptions(cfg, *socketPath, *socketGroup, verifier, mgr, projects, backends,
 		connSvc, log)
 	if err != nil {
 		return err

@@ -219,6 +219,8 @@ func writeSecretError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusConflict, "cred", err.Error())
 	case errors.Is(err, broker.ErrInvalidInput):
 		writeAPIError(w, http.StatusBadRequest, "input", err.Error())
+	case errors.Is(err, broker.ErrUnsupported):
+		writeAPIError(w, http.StatusBadRequest, "cred", err.Error())
 	case errors.Is(err, broker.ErrDenied):
 		writeAPIError(w, http.StatusForbidden, "cred", err.Error())
 	default:

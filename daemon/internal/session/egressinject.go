@@ -13,6 +13,7 @@ import (
 	"github.com/opslify-com/opslifyd/internal/broker"
 	"github.com/opslify-com/opslifyd/internal/egressproxy"
 	"github.com/opslify-com/opslifyd/internal/policy"
+	"github.com/opslify-com/opslifyd/internal/secretref"
 	"github.com/opslify-com/opslifyd/internal/trace"
 )
 
@@ -165,14 +166,14 @@ func applicableRules(rules []egressproxy.InjectRule, resolved policy.Resolved) [
 	}
 	granted := map[string]struct{}{}
 	for _, c := range resolved.Creds {
-		granted[c.Name] = struct{}{}
+		granted[secretref.CanonicalOrSelf(c.Name)] = struct{}{}
 	}
 	var out []egressproxy.InjectRule
 	for _, r := range rules {
 		if _, ok := allow[strings.ToLower(r.Host)]; !ok {
 			continue
 		}
-		if _, ok := granted[r.CredRef]; !ok {
+		if _, ok := granted[secretref.CanonicalOrSelf(r.CredRef)]; !ok {
 			continue
 		}
 		out = append(out, r)

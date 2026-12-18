@@ -23,6 +23,7 @@ package policy
 import (
 	"sort"
 
+	"github.com/opslify-com/opslifyd/internal/secretref"
 	"github.com/opslify-com/opslifyd/internal/session/runtime"
 )
 
@@ -208,6 +209,10 @@ func sortedCreds(in []Cred) []Cred {
 	seen := make(map[Cred]struct{}, len(in))
 	out := make([]Cred, 0, len(in))
 	for _, c := range in {
+		// F9.1: compare grants by CANONICAL ref, so "local:x" and "x" are one grant
+		// and "vault:x" is a different one. A name that does not parse is kept as
+		// written: validation reports it, and an unparseable grant matches nothing.
+		c = canonicalCred(c)
 		if _, ok := seen[c]; ok {
 			continue
 		}
@@ -221,4 +226,14 @@ func sortedCreds(in []Cred) []Cred {
 		return out[i].Provider < out[j].Provider
 	})
 	return out
+}
+
+// canonicalCred returns c with its Name in canonical ref form ("local:x" -> "x").
+// A name that does not parse is returned as written: Parse reports it, and an
+// unparseable grant matches nothing.
+func canonicalCred(c Cred) Cred {
+	if canon, err := secretref.Canonical(c.Name); err == nil {
+		c.Name = canon
+	}
+	return c
 }

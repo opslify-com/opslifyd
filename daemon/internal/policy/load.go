@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/opslify-com/opslifyd/internal/secretref"
 )
 
 // DefaultFileName is the policy file looked up at the workspace repo root (the
@@ -184,6 +186,12 @@ func validateSemantics(m *yaml.Node, p Policy, verr *ValidationError) {
 	for i, c := range p.Creds {
 		if strings.TrimSpace(c.Name) == "" {
 			verr.add(lineOf(m, "creds"), fmt.Sprintf("creds[%d]: name is required", i))
+		} else if strings.ContainsAny(c.Name, ":#") {
+			// A backend-prefixed ref (F9.1) must parse exactly. Bare names keep the
+			// pre-F9.1 rule (none here) so existing policies load unchanged.
+			if _, err := secretref.Parse(c.Name); err != nil {
+				verr.add(lineOf(m, "creds"), fmt.Sprintf("creds[%d]: %v", i, err))
+			}
 		}
 		if strings.TrimSpace(c.Provider) == "" {
 			verr.add(lineOf(m, "creds"), fmt.Sprintf("creds[%d] %q: provider is required", i, c.Name))
