@@ -49,7 +49,8 @@ type Backend struct {
 	mu       sync.Mutex
 	tok      tokenState
 	secretID []byte // unwrapped AppRole secret-id, held in memory for re-login
-	authErr  error  // last login failure, for health
+	mounts   mountCache
+	authErr  error // last login failure, for health
 
 	startOnce sync.Once
 	stopOnce  sync.Once
@@ -176,6 +177,14 @@ func (b *Backend) Get(ctx context.Context, ref string) ([]byte, broker.SecretMet
 	resp, err := b.authed(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return nil, broker.SecretMeta{}, err
+	}
+	if resp.LeaseID != "" {
+		// A read that minted a lease went through the static path, so nothing
+		// would ever revoke it. Revoke it now and refuse: dynamic refs are leased
+		// per session (F9.3), never read as if they were stored values.
+		_ = b.Revoke(ctx, resp.LeaseID)
+		return nil, broker.SecretMeta{}, &broker.ResolveError{Reason: broker.ReasonUnsupported,
+			Err: fmt.Errorf("%s is a dynamic secret (it minted lease %s, now revoked); it can only be leased per session", path, resp.LeaseID)}
 	}
 	value, err := extract(resp.Data, field)
 	if err != nil {
@@ -548,9 +557,12 @@ func (b *Backend) nextWake() time.Duration {
 // --- HTTP -------------------------------------------------------------------
 
 type vaultResponse struct {
-	RequestID string         `json:"request_id"`
-	Data      map[string]any `json:"data"`
-	Auth      *struct {
+	RequestID     string         `json:"request_id"`
+	LeaseID       string         `json:"lease_id"`
+	LeaseDuration int            `json:"lease_duration"`
+	Renewable     bool           `json:"renewable"`
+	Data          map[string]any `json:"data"`
+	Auth          *struct {
 		ClientToken   string `json:"client_token"`
 		LeaseDuration int    `json:"lease_duration"`
 		Renewable     bool   `json:"renewable"`

@@ -1102,7 +1102,7 @@
       "id": "F9.3",
       "phase": "P9",
       "title": "Dynamic secrets + per-session leases",
-      "status": "todo",
+      "status": "in-progress",
       "owner": "Builder (Go)",
       "depends_on": [
         "F9.2",

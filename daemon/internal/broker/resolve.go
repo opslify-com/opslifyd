@@ -106,6 +106,12 @@ func ruleFor(g policy.Cred) string {
 // "sealed") and `backend_request_id` (the backend's own id for the read, which
 // joins this event to Vault's audit device).
 func (b *Broker) audit(ctx context.Context, rec *trace.Recorder, meta SecretMeta, rule string, success bool, reason string) {
+	b.auditWith(ctx, rec, meta, rule, success, reason, nil)
+}
+
+// auditWith is audit plus extra payload fields (F9.3 lease_id, lease_ttl,
+// renewable). Extras are ids and durations only, never a value.
+func (b *Broker) auditWith(ctx context.Context, rec *trace.Recorder, meta SecretMeta, rule string, success bool, reason string, extra map[string]any) {
 	payload := map[string]any{
 		"ref":         meta.Ref,
 		"provider":    meta.Provider,
@@ -119,6 +125,9 @@ func (b *Broker) audit(ctx context.Context, rec *trace.Recorder, meta SecretMeta
 	}
 	if meta.BackendRequestID != "" {
 		payload["backend_request_id"] = meta.BackendRequestID
+	}
+	for k, v := range extra {
+		payload[k] = v
 	}
 	_ = rec.Emit(ctx, trace.TypeCredResolve, payload)
 }

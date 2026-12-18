@@ -121,6 +121,23 @@ func run() error {
 		return err
 	}
 	defer backendSvc.Close()
+	// F9.3: dynamic credentials are leased per session and revoked at its end.
+	// The lease store sits beside the session state (ids only, never values), so
+	// leases left by a crash are revoked at the next start.
+	leaseMgr := broker.NewLeaseManager(backends, brk,
+		broker.NewFileLeaseStore(filepath.Join(filepath.Dir(cfg.WorkspaceDir), "leases.json")), log)
+	backendSvc.SetPendingRevocations(leaseMgr.PendingByBackend)
+	// Orphans are read synchronously (before any session can lease) and revoked
+	// in the background, so startup is not held up by Vault.
+	if n, err := leaseMgr.AdoptOrphans(); err == nil && n > 0 {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			leaseMgr.RevokePending(ctx)
+		}()
+	}
+	leaseMgr.Start()
+	defer leaseMgr.Close()
 
 	// Wire the F5.1 executor-side credential injection: a loopback creds endpoint
 	// (the fully credential-blind AWS container-credentials path) + the injector that
@@ -129,6 +146,7 @@ func run() error {
 	// and the AWS blind path fails closed (no raw-secret env fallback).
 	credInjector, credStop := buildCredInjection(brk, log)
 	defer credStop()
+	credInjector.SetLeases(leaseMgr)
 
 	// Wire the F5.4 Tier-2 OAuth2 adapter. Validate every per-service config
 	// FAIL-CLOSED (a bad service aborts startup, never serves a broken adapter),
@@ -188,6 +206,9 @@ func run() error {
 	// know which sandboxes are live under a scope, and the Manager needed the
 	// Service to resolve a scope at create.
 	projects.SetSandboxes(mgr)
+	// F9.3: leases are capped by, and revoked with, the session that took them.
+	mgr.SetLeases(leaseMgr)
+	leaseMgr.SetSessionTTL(mgr.RemainingTTL)
 
 	// F8.3 consumer index: everything that addresses a secret ref today. F8.2
 	// connections register here later without changing any caller. It is built

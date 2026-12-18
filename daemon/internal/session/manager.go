@@ -205,6 +205,7 @@ type Manager struct {
 	// env fallback), and stores the resulting env on the session — merged into every
 	// exec. It is released on teardown.
 	credInjector *broker.Injector
+	leases       *broker.LeaseManager
 
 	// egressInject is the F5.7 per-session egress-proxy factory. nil disables the
 	// credential-blind HTTP path (opt-in: no egress_inject config => no proxy, no env
@@ -300,6 +301,9 @@ type Options struct {
 	// CredInjector is the F5.1 executor-side credential injector. nil disables
 	// injection — the daemon wires it over the broker + the loopback creds endpoint.
 	CredInjector *broker.Injector
+	// Leases is the F9.3 lease manager. Every dynamic credential a session leased
+	// is revoked in teardown — on every exit path. nil: no dynamic credentials.
+	Leases *broker.LeaseManager
 	// EgressInject is the F5.7 per-session egress-proxy factory. nil disables the
 	// credential-blind HTTP path (opt-in) — the daemon wires it only when the config
 	// carries at least one egress_inject rule.
@@ -346,6 +350,7 @@ func NewManager(opts Options) (*Manager, error) {
 		redactor:       opts.Redactor,
 		broker:         opts.Broker,
 		credInjector:   opts.CredInjector,
+		leases:         opts.Leases,
 		egressInject:   opts.EgressInject,
 		registryInject: opts.RegistryInject,
 		projects:       opts.Projects,
@@ -1509,6 +1514,35 @@ func (m *Manager) Destroy(ctx context.Context, id string) error {
 	return m.teardown(ctx, s, true, "destroyed")
 }
 
+// SetLeases wires the F9.3 lease manager after construction (the composition
+// root builds it from the broker before the manager exists). Call it before the
+// daemon serves.
+func (m *Manager) SetLeases(lm *broker.LeaseManager) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.leases = lm
+}
+
+// RemainingTTL reports a live session's remaining idle lifetime, for F9.3 lease
+// TTLs. ok=false for an unknown or ended session. A session without an idle TTL
+// reports 0 (no cap beyond revocation at its end).
+func (m *Manager) RemainingTTL(id string) (time.Duration, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok || s.State == StateEnded {
+		return 0, false
+	}
+	if s.TTL <= 0 {
+		return 0, true
+	}
+	rem := s.deadline().Sub(m.clock.Now())
+	if rem <= 0 {
+		return 0, false
+	}
+	return rem, true
+}
+
 // teardown destroys the container + workspace + record for an already-detached
 // session. Errors are joined so a container-destroy failure still attempts (and
 // reports) the record/workspace cleanup rather than leaking silently.
@@ -1532,6 +1566,16 @@ func (m *Manager) teardown(ctx context.Context, s *Session, snapshot bool, reaso
 	// never fetch again after teardown (idempotent; safe on the reconcile path).
 	if m.credInjector != nil {
 		m.credInjector.Release(s.ID)
+	}
+	// F9.3: revoke every dynamic credential this session leased. After Release
+	// above no new fetch can lease, and the session is already out of the live
+	// map, so a lease racing teardown is revoked by Acquire itself. This runs
+	// before session.end so each cred.revoke lands in the session's own chain.
+	// A failed revoke stays pending in the lease manager and is retried.
+	if m.leases != nil {
+		if err := m.leases.RevokeSession(ctx, s.rec, s.ID); err != nil {
+			m.log.Warn("session: lease revocation incomplete; pending revocations will be retried", "session", s.ID, "err", err)
+		}
 	}
 	// F5.8: close the per-session gateway-bound creds-endpoint listener (if any) so
 	// it never outlives the session. Idempotent-safe on the reconcile path (an

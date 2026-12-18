@@ -35,6 +35,10 @@ type fakeVault struct {
 	kv1        map[string]map[string]any // full path
 	forbidden  map[string]bool
 	namespaces []string
+	leases     map[string]bool // live lease ids
+	leaseN     int
+	awsTTLs    []string
+	revokes    int
 }
 
 type fakeToken struct {
@@ -57,6 +61,7 @@ func newFakeVault(t *testing.T) (*fakeVault, *httptest.Server) {
 		kv2:       map[string]map[string]any{},
 		kv1:       map[string]map[string]any{},
 		forbidden: map[string]bool{},
+		leases:    map[string]bool{},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(fv.serve))
 	t.Cleanup(srv.Close)
@@ -161,6 +166,36 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 	case path == "auth/token/renew-self":
 		fv.renewals++
 		reply(w, 200, map[string]any{"auth": map[string]any{"client_token": r.Header.Get("X-Vault-Token"), "lease_duration": tok.ttl, "renewable": true}})
+	case strings.HasPrefix(path, "sys/internal/ui/mounts/"):
+		p := strings.TrimPrefix(path, "sys/internal/ui/mounts/")
+		mount, typ := "secret/", "kv"
+		for _, m := range []string{"kv/", "aws/", "database/"} {
+			if strings.HasPrefix(p, m) {
+				mount, typ = m, strings.TrimSuffix(m, "/")
+			}
+		}
+		reply(w, 200, map[string]any{"data": map[string]any{"path": mount, "type": typ}})
+	case path == "sys/leases/revoke":
+		id, _ := body["lease_id"].(string)
+		fv.revokes++
+		if !fv.leases[id] {
+			fail(w, 400, "invalid lease")
+			return
+		}
+		delete(fv.leases, id)
+		w.WriteHeader(204)
+	case strings.HasPrefix(path, "aws/creds/"), strings.HasPrefix(path, "database/creds/"):
+		if ttl, ok := body["ttl"].(string); ok {
+			fv.awsTTLs = append(fv.awsTTLs, ttl)
+		}
+		fv.leaseN++
+		id := fmt.Sprintf("%s/lease-%d", path, fv.leaseN)
+		fv.leases[id] = true
+		data := map[string]any{"access_key": fmt.Sprintf("AKIA-SEEDED-%d", fv.leaseN), "secret_key": "SEEDED-SECRET", "security_token": "SEEDED-TOK"}
+		if strings.HasPrefix(path, "database/") {
+			data = map[string]any{"username": fmt.Sprintf("v-opslify-%d", fv.leaseN), "password": "SEEDED-DBPW"}
+		}
+		reply(w, 200, map[string]any{"request_id": "req-lease", "lease_id": id, "lease_duration": 900, "renewable": true, "data": data})
 	case fv.forbidden[path]:
 		fail(w, 403, "permission denied")
 	case strings.HasPrefix(path, "kv/data/"):

@@ -130,6 +130,9 @@ type View struct {
 	broker.BackendDescription
 	Health     *broker.BackendHealth `json:"health,omitempty"`
 	References int                   `json:"references"`
+	// PendingRevocations counts F9.3 leases on this backend whose revocation has
+	// not yet succeeded (retried in the background). Non-zero needs attention.
+	PendingRevocations int `json:"pending_revocations,omitempty"`
 }
 
 // Service manages external backends.
@@ -142,6 +145,14 @@ type Service struct {
 	mu        sync.Mutex // serialises Add/Remove (file + registry together)
 	cfgs      map[string]hcvault.Config
 	consumers *broker.ConsumerIndex
+	pending   func() map[string]int
+}
+
+// SetPendingRevocations wires the F9.3 lease manager's pending count.
+func (s *Service) SetPendingRevocations(f func() map[string]int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pending = f
 }
 
 // NewService loads path and registers and starts every backend in it. A
@@ -201,8 +212,12 @@ func (s *Service) Close() {
 // External health probes run concurrently, each bounded.
 func (s *Service) List(ctx context.Context) ([]View, error) {
 	s.mu.Lock()
-	ci := s.consumers
+	ci, pendingFn := s.consumers, s.pending
 	s.mu.Unlock()
+	pending := map[string]int{}
+	if pendingFn != nil {
+		pending = pendingFn()
+	}
 	var refs map[string][]broker.Consumer
 	if ci != nil {
 		all, err := ci.All()
@@ -223,7 +238,7 @@ func (s *Service) List(ctx context.Context) ([]View, error) {
 	out := make([]View, len(infos))
 	var wg sync.WaitGroup
 	for i, info := range infos {
-		out[i] = View{Name: info.Name, Kind: info.Kind, References: counts[info.Name]}
+		out[i] = View{Name: info.Name, Kind: info.Kind, References: counts[info.Name], PendingRevocations: pending[info.Name]}
 		ext, ok := s.reg.External(info.Name)
 		if !ok {
 			out[i].BackendDescription = broker.BackendDescription{AuthMethod: "local master key"}

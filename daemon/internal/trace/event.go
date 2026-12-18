@@ -63,6 +63,10 @@ const (
 	TypeApprovalRequested EventType = "approval.requested"
 	// TypeCredResolve is RESERVED for P5 (broker). Known-but-unemitted in P3.
 	TypeCredResolve EventType = "cred.resolve"
+	// TypeCredRevoke (F9.3) records the revocation of a per-session dynamic
+	// credential lease. Payload: {backend, lease_id, ref, success, reason} — the
+	// lease id and ref only, never the credential.
+	TypeCredRevoke EventType = "cred.revoke"
 	// TypeEgressAnomaly is RESERVED for P5 (F5.2 L7 egress proxy). The proxy emits
 	// it when an outbound sandbox body trips a bound — an upload byte cap or a
 	// high-entropy score (an exfil signal). Payload:

@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"context"
 	"crypto/subtle"
 	"net/http"
 	"strings"
@@ -42,7 +43,15 @@ type credEntry struct {
 	body        []byte
 	contentType string
 	expiresAt   time.Time
+	// provider, when set, produces the body on demand (F9.3: a per-session
+	// dynamic credential leased on first fetch and re-leased before expiry).
+	// expiresAt is then zero: the token lives until Release at teardown.
+	provider CredProvider
 }
+
+// CredProvider produces a credential body on demand. It is called for every
+// authorised fetch and is responsible for its own caching and refresh.
+type CredProvider func(ctx context.Context) (body []byte, contentType string, err error)
 
 // CredPath is the URL path prefix the endpoint serves per-session creds under.
 // The full per-session URI is <baseURL><CredPath><sessionID>.
@@ -64,6 +73,14 @@ func (s *CredServer) Register(sessionID, token string, body []byte, contentType 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.entries[sessionID] = credEntry{token: token, body: body, contentType: contentType, expiresAt: expiresAt}
+}
+
+// RegisterProvider serves sessionID's credential from p, gated on token, until
+// Release. Nothing is minted until the sandbox's first fetch.
+func (s *CredServer) RegisterProvider(sessionID, token string, p CredProvider) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries[sessionID] = credEntry{token: token, provider: p}
 }
 
 // Release drops sessionID's served credential (called on session teardown), so a
@@ -102,6 +119,25 @@ func (s *CredServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !found || presented == "" ||
 		subtle.ConstantTimeCompare([]byte(presented), []byte(entry.token)) != 1 {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if entry.provider != nil {
+		body, ct, err := entry.provider(r.Context())
+		if err != nil {
+			// Fail closed with a reason class only; the detail is in the trace.
+			reason := ReasonOf(err)
+			if reason == "" {
+				reason = "unavailable"
+			}
+			http.Error(w, "credential unavailable: "+reason, http.StatusServiceUnavailable)
+			return
+		}
+		if ct == "" {
+			ct = "application/json"
+		}
+		w.Header().Set("Content-Type", ct)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(body)
 		return
 	}
 	if !now.Before(entry.expiresAt) {

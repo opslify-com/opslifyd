@@ -184,6 +184,8 @@ type Injector struct {
 	// is "oauth2" / "oauth2/<service>" routes here regardless of the service, so a
 	// new OAuth2 service is config-only (no new adapter registration per service).
 	oauth2 *OAuth2Adapter
+	// leases is the F9.3 lease manager; nil means dynamic refs are never leased.
+	leases *LeaseManager
 }
 
 // NewInjector wires the injector over a broker + creds endpoint. baseURL is the
@@ -257,6 +259,11 @@ func (in *Injector) InjectSessionEndpoint(ctx context.Context, rec *trace.Record
 	}
 
 	for _, grant := range grants {
+		// F9.3: a dynamic ref is not resolved here at all — it is leased on the
+		// sandbox's first fetch, so a session that never uses it holds nothing.
+		if in.injectDynamic(ctx, rec, sessionID, grants, grant, token, endpointBase, &si) {
+			continue
+		}
 		value, meta, rerr := in.broker.Resolve(ctx, rec, grants, grant.Name)
 		if rerr != nil {
 			// Deny-by-default / fail-closed: no credential, no raw fallback. Resolve
