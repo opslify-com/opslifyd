@@ -98,16 +98,6 @@ type createResponse struct {
 	// caller can say what it made without a second request.
 	Label string `json:"label,omitempty"`
 	State string `json:"state"`
-	// Instructions is the F8.4 assembled instruction set for this session's scope,
-	// rendered with per-layer provenance. Returned HERE rather than fetched later
-	// because an agent that has to know to ask will not ask: the house rules are
-	// the layer that makes the scheme worth having, and they have to arrive
-	// unprompted, at the moment the sandbox they govern comes into existence.
-	Instructions string `json:"instructions,omitempty"`
-	// InstructionsHash identifies the set. A second sandbox in the same scope
-	// returns the same hash, so a client can recognise the repeat instead of
-	// re-reading it.
-	InstructionsHash string `json:"instructions_hash,omitempty"`
 }
 
 // execRequest is the POST /v1/sessions/{id}/exec body.
@@ -157,14 +147,7 @@ func (d *Daemon) registerSessionRoutes(mux *http.ServeMux) {
 	// F4.1/F7.4 active-policy view: the daemon's resolved baseline policy, read
 	// only, metadata only (no secret values). Backs `opslify policy` and the F7.4
 	// browser policy pane.
-	//
-	// Registered ONLY when the F8.7 editor is absent. The editor serves the same
-	// path with a superset — the resolved policy plus the precedence chain and the
-	// clamps — and registering both panics the daemon at startup. Skipping here
-	// rather than there keeps the richer view authoritative whenever it exists.
-	if d.policyEditor == nil {
-		mux.HandleFunc("GET /"+APIVersion+"/policy", d.handlePolicyGet)
-	}
+	mux.HandleFunc("GET /"+APIVersion+"/policy", d.handlePolicyGet)
 	// F7.5 pre-install allowlist gate: the operator CLI checks a package against the
 	// F5.5 registry allowlist BEFORE running an install (a non-allowlisted name is
 	// refused before any exec; an unconfigured proxy fails closed). Read-only; no
@@ -314,10 +297,8 @@ func (d *Daemon) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, err)
 		return
 	}
-	instructions, hash := s.Instructions()
 	writeJSON(w, http.StatusCreated, createResponse{
 		SessionID: s.ID, Label: s.Label, State: string(s.State),
-		Instructions: instructions, InstructionsHash: hash,
 	})
 }
 

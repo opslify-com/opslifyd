@@ -29,6 +29,9 @@ Go, YAML + JSON-schema validation (OPA/Rego optional later), the P3 trace/UI for
 - Built-in rewrites: `terraform apply` → `terraform plan -out` first, surface diff beside the approval prompt; `kubectl delete/apply` → `--dry-run=server` diff first. Extensible rewrite rules in policy.
 - **Acceptance:** `terraform apply` in a gated session produces a plan diff + approval prompt.
 
+### Added later (full spec in `features/`)
+- **F4.5 — Project & environment scopes** (formerly F8.1): sessions, policy overlays, credential grants and connections are scoped to a project/environment; an environment may only narrow.
+
 ## Phase acceptance
 - [ ] All features pass. A gated `terraform apply` shows diff + approval; kubectl namespace restriction enforced + traced; session with no `creds` grants (spec present, enforced P5) documented; policy syntax errors are line-level.
 

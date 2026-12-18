@@ -1,4 +1,4 @@
-// Package project implements F8.1 — the Project → Environment spine of Phase 8.
+// Package project implements F4.5 (formerly F8.1) — the Project → Environment scope model.
 //
 // A Project gathers what one body of work needs: a name, the repo it lives in,
 // and a CAPABILITY MAP (role → tool, e.g. git=gitlab, ci=gitlab-ci,

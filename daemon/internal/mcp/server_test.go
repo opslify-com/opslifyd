@@ -241,7 +241,6 @@ func TestToolsListExposesFive(t *testing.T) {
 		"opslify_upload":         false,
 		"opslify_download":       false,
 		"opslify_session_end":    false,
-		"opslify_memory_search":  false,
 	}
 	for _, tool := range lt.Tools {
 		if _, ok := want[tool.Name]; ok {

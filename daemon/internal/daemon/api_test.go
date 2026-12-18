@@ -12,18 +12,15 @@ import (
 // Every other daemon test constructs a Daemon with SOME services wired, so two
 // routes registering the same pattern never met. Building the handler with ALL of
 // them is the only way that collision is visible — and http.ServeMux panics on a
-// duplicate, so a daemon with the full P8 surface would refuse to start.
+// duplicate, so a daemon with every surface wired would refuse to start.
 func TestHandlerRegistersEveryRouteWithEverythingWired(t *testing.T) {
 	d, err := New(Options{
-		Verifier:     okVerifier(),
-		Sessions:     &fakeManager{},
-		Projects:     nil,
-		Secrets:      nil,
-		SecretsSvc:   nil,
-		Connections:  &fakeConnectionService{},
-		Agents:       &fakeAgentRegistry{},
-		Changes:      &fakeChangeService{},
-		PolicyEditor: &fakeEditor{},
+		Verifier:    okVerifier(),
+		Sessions:    &fakeManager{},
+		Projects:    nil,
+		Secrets:     nil,
+		SecretsSvc:  nil,
+		Connections: &fakeConnectionService{},
 	})
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -31,7 +28,7 @@ func TestHandlerRegistersEveryRouteWithEverythingWired(t *testing.T) {
 	// Handler() panics on a duplicate pattern; this call is the assertion.
 	defer func() {
 		if r := recover(); r != nil {
-			t.Fatalf("registering every P8 route panicked — the daemon would not start: %v", r)
+			t.Fatalf("registering every route panicked — the daemon would not start: %v", r)
 		}
 	}()
 	if d.Handler() == nil {

@@ -170,25 +170,24 @@ func (d *Daemon) handleProjectCreate(w http.ResponseWriter, r *http.Request) {
 		writeProjectError(w, err)
 		return
 	}
-	// Give the project a workspace immediately. Without it the Memory and
-	// Workspace panels both read empty on a project that was just created, which
-	// looks like a broken UI rather than a directory nobody has made yet.
+	// Give the project a workspace directory immediately, so its first
+	// workspace-mode sandbox has somewhere to mount.
 	//
-	// A scaffold failure is logged, not fatal: the project record is the thing
-	// that was asked for, and a daemon with no workspace root configured is a
-	// valid deployment.
+	// A failure is logged, not fatal: the project record is the thing that was
+	// asked for, and a daemon with no workspace root configured is a valid
+	// deployment.
 	if d.workspaces != nil {
-		if _, err := d.workspaces.Scaffold(p.ID); err != nil {
-			d.log.Warn("workspace scaffold failed", "project", p.ID, "error", err)
+		if _, err := d.workspaces.Init(p.ID); err != nil {
+			d.log.Warn("workspace init failed", "project", p.ID, "error", err)
 		}
 	}
 	// Declare the toolchain at creation and start building it.
 	//
 	// A project whose sandboxes have no git is a project where the first real task
 	// fails on "git: not found" — a failure with nothing to do with the task, and
-	// one the operator has no reason to anticipate. Declaring it here means the
-	// Tools screen shows what a sandbox will have from the first minute, and a
-	// host that can build one starts immediately.
+	// one the operator has no reason to anticipate. Declaring it here means
+	// `opslify project show` reports what a sandbox will have from the first
+	// minute, and a host that can build one starts immediately.
 	//
 	// Not fatal if it cannot: an unbuildable toolchain is recorded as
 	// "unavailable" and the project uses the daemon-wide layer.
@@ -326,7 +325,7 @@ func (d *Daemon) handleToolchainBuild(w http.ResponseWriter, r *http.Request) {
 // it — today, whether this machine can build a toolchain at all.
 //
 // A method rather than the bare projectResp because the field was set in exactly
-// one handler and absent from the two that list and show, so the cockpit could
+// one handler and absent from the two that list and show, so a client could
 // not tell "no toolchain yet" from "this host cannot make one".
 func (d *Daemon) projectView(p project.Project, envs []project.Environment) projectResponse {
 	resp := projectResp(p, envs)

@@ -17,10 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/opslify-com/opslifyd/internal/agentcontext"
-	"github.com/opslify-com/opslifyd/internal/agents"
 	"github.com/opslify-com/opslifyd/internal/broker"
-	"github.com/opslify-com/opslifyd/internal/change"
 	"github.com/opslify-com/opslifyd/internal/daemon"
 	"github.com/opslify-com/opslifyd/internal/egressproxy"
 	"github.com/opslify-com/opslifyd/internal/env"
@@ -171,21 +168,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// F8.5 agent registry, for the same reason: the manager records the bound
-	// agent in session.start at seq 0.
-	agentReg, err := buildAgentRegistry(cfg, log)
-	if err != nil {
-		return err
-	}
-
-	// F8.6 changes: the review surface every gated exec produces a record in. It
-	// is built before the session manager because the manager records into it.
-	changeSvc, err := buildChangeService(cfg, log)
-	if err != nil {
-		return err
-	}
 	mgr, err := buildSessionManager(cfg, log, egressCtl, traceSink, brk, credInjector, egressInject, registryInject, projects,
-		connSvc.ForScope, buildContextAssembler(cfg, projects), agentSource(agentReg), changeSvc)
+		connSvc.ForScope)
 	if err != nil {
 		return err
 	}
@@ -199,7 +183,7 @@ func run() error {
 	// over LIVE config and policy rather than cached, so a delete guard can never
 	// consult a stale picture and permit a removal that breaks a running grant.
 	opts, err := buildDaemonOptions(cfg, *socketPath, *socketGroup, verifier, mgr, projects, vault,
-		connSvc, agentReg, changeSvc, log)
+		connSvc, log)
 	if err != nil {
 		return err
 	}
@@ -271,45 +255,6 @@ func buildRegistryInject(cfg install.Config, brk *broker.Broker, log *slog.Logge
 	})
 	log.Info("F5.5 registry proxy config valid; F7.5 per-session install path active", "upstreams", len(rc.Upstreams), "allowlisted", len(rc.Allow), "cache_dir", rp.CacheDir)
 	return ri, nil
-}
-
-// buildContextAssembler wires the F8.4 instruction assembly for a session.
-//
-// It resolves the project's capability map so skill packs are ROUTED rather than
-// loaded wholesale, and takes the environment's name for the overlay. House rules
-// come from the daemon config path and never from the workspace: that is the one
-// layer a repo commit cannot change, and sourcing it from the checkout would
-// silently remove the property.
-//
-// Errors propagate. Create treats them as fatal, which is deliberate — see the
-// fail-closed note in session.Manager.
-func buildContextAssembler(cfg install.Config, projects *project.Service) session.ContextAssembler {
-	return func(projectID, environmentID, workspaceDir string) (*agentcontext.Assembly, error) {
-		var caps agentcontext.CapabilityMap
-		envName := ""
-		if projects != nil && projectID != "" {
-			p, envs, err := projects.Project(projectID)
-			if err != nil {
-				return nil, err
-			}
-			caps = agentcontext.CapabilityMap(p.Capabilities)
-			for _, e := range envs {
-				if e.ID == environmentID {
-					envName = e.Name
-					break
-				}
-			}
-		}
-		return agentcontext.Assemble(agentcontext.Sources{
-			HouseRulesPath: cfg.HouseRulesPath,
-			WorkspaceRoot:  workspaceDir,
-			Env:            envName,
-			Capabilities:   caps,
-			// No role hint at session creation: narrowing wrongly removes the one
-			// skill that mattered, and the failure then looks like a bad agent rather
-			// than a routing bug. A task-scoped narrowing belongs at exec time.
-		})
-	}
 }
 
 // buildSessionManager wires the F1.2 session manager from config. It applies the
@@ -512,42 +457,6 @@ func buildConnectionService(cfg install.Config, vault broker.SecretManager, log 
 	return svc, nil
 }
 
-// buildAgentRegistry builds the F8.5 registry.
-//
-// The registry is OPTIONAL in a way the project service is not: opslify ships no
-// model, so a daemon with no agent registered is a perfectly valid state for
-// someone driving the CLI directly. A failure to open the store is still fatal —
-// that is a broken daemon, not an absent agent.
-func buildAgentRegistry(cfg install.Config, log *slog.Logger) (*agents.Registry, error) {
-	dir := filepath.Dir(cfg.WorkspaceDir)
-	store, err := agents.NewFileStore(dir)
-	if err != nil {
-		return nil, fmt.Errorf("opslifyd: agent store: %w", err)
-	}
-	// The REAL prober: `agent add` completes an MCP handshake against the command
-	// before storing it, so a typo'd path or a non-MCP binary is reported at bind
-	// time rather than at the operator's first task.
-	reg, err := agents.NewRegistry(store, agents.NewProber(), log)
-	if err != nil {
-		return nil, fmt.Errorf("opslifyd: agent registry: %w", err)
-	}
-	log.Info("F8.5 agent registry active", "dir", dir)
-	return reg, nil
-}
-
-// agentSource adapts the registry to the session manager's seam.
-//
-// Resolution failure is NOT fatal here — see session.resolveAgent. A session
-// without a bound agent records no agent identity and runs normally.
-func agentSource(reg *agents.Registry) session.AgentSource {
-	if reg == nil {
-		return nil
-	}
-	return func(projectID, environmentID string) (agents.Agent, error) {
-		return reg.ForScope(projectID, environmentID)
-	}
-}
-
 func buildProjectService(cfg install.Config, log *slog.Logger) (*project.Service, error) {
 	dir := cfg.ProjectDir
 	if dir == "" {
@@ -566,16 +475,8 @@ func buildProjectService(cfg install.Config, log *slog.Logger) (*project.Service
 }
 
 func buildSessionManager(cfg install.Config, log *slog.Logger, egressCtl egress.Controller, traceSink trace.TraceSink, brk *broker.Broker, credInjector *broker.Injector, egressInject *session.EgressInjector, registryInject *session.RegistryInjector, projects *project.Service,
-	connections session.ContextConnectionSource, assembler session.ContextAssembler, agentSrc session.AgentSource,
-	changes session.ChangeRecorder) (*session.Manager, error) {
-	// The assembler is REQUIRED in the daemon. The seam is optional at the package
-	// level so pre-P8 tests need no wiring, but a daemon running without it starts
-	// every session with no house rules and emits no context.assemble — a silent,
-	// security-relevant degradation. Refusing turns that into a startup failure.
-	if assembler == nil {
-		return nil, errors.New("opslifyd: a context assembler is required (F8.4 house rules and context.assemble)")
-	}
-	// Same reasoning for connections: without it every connection an operator
+	connections session.ContextConnectionSource) (*session.Manager, error) {
+	// Connections are REQUIRED: without them every connection an operator
 	// defined is silently ignored, and the failure surfaces inside the agent's
 	// work rather than anywhere pointing at the cause.
 	if connections == nil {
@@ -598,7 +499,7 @@ func buildSessionManager(cfg install.Config, log *slog.Logger, egressCtl egress.
 	}
 	return session.NewManager(sessionOptions(cfg, stateDir, ttl, approvalTTL, defaultPolicy,
 		egressCtl, log, traceSink, brk, credInjector, egressInject, registryInject, projects,
-		connections, assembler, agentSrc, changes))
+		connections))
 }
 
 // sessionOptions is the session manager's composition root, extracted so a test
@@ -619,9 +520,6 @@ func sessionOptions(
 	registryInject *session.RegistryInjector,
 	projects *project.Service,
 	connections session.ContextConnectionSource,
-	assembler session.ContextAssembler,
-	agentSrc session.AgentSource,
-	changes session.ChangeRecorder,
 ) session.Options {
 	return session.Options{
 		Config: session.ManagerConfig{
@@ -639,19 +537,16 @@ func sessionOptions(
 			DefaultPolicy:       defaultPolicy,
 			DryRun:              true, // F4.4: preview destructive ops before the approval pause
 		},
-		Egress:          egressCtl,
-		Logger:          log,
-		Trace:           traceSink,
-		Redactor:        buildRedactor(cfg), // F3.3: config-driven secret scrubber
-		Broker:          brk,                // F5.6: policy-gated, audited secret resolution
-		CredInjector:    credInjector,       // F5.1: executor-side credential injection
-		EgressInject:    egressInject,       // F5.7: credential-blind HTTP egress path
-		RegistryInject:  registryInject,     // F7.5: operator package-install path
-		Projects:        projects,           // F8.1: project/environment scoping
-		Connections:     connections,        // F8.2: connections in force for the scope
-		AssembleContext: assembler,          // F8.4: the layered instruction set
-		Agents:          agentSrc,           // F8.5: which agent a session is attributed to
-		Changes:         changes,            // F8.6: every gated exec becomes a reviewable Change
+		Egress:         egressCtl,
+		Logger:         log,
+		Trace:          traceSink,
+		Redactor:       buildRedactor(cfg), // F3.3: config-driven secret scrubber
+		Broker:         brk,                // F5.6: policy-gated, audited secret resolution
+		CredInjector:   credInjector,       // F5.1: executor-side credential injection
+		EgressInject:   egressInject,       // F5.7: credential-blind HTTP egress path
+		RegistryInject: registryInject,     // F7.5: operator package-install path
+		Projects:       projects,           // F8.1: project/environment scoping
+		Connections:    connections,        // F5.10: connections in force for the scope
 	}
 }
 
@@ -811,8 +706,6 @@ func buildDaemonOptions(
 	projects *project.Service,
 	vault broker.SecretManager,
 	conns *broker.ConnectionService,
-	agentReg *agents.Registry,
-	changes *change.Service,
 	log *slog.Logger,
 ) (daemon.Options, error) {
 	// LIVE config and policy rather than a cached snapshot, so the delete guard
@@ -826,29 +719,7 @@ func buildDaemonOptions(
 	if err != nil {
 		return daemon.Options{}, err
 	}
-	// F8.7 needs both the change surface (a widening becomes a Change) and the
-	// resolved baseline (an edit is classified against what is in force).
-	editor, err := buildPolicyEditor(cfg, projects, changes, basePolicy, newChangeID)
-	if err != nil {
-		return daemon.Options{}, err
-	}
-	// F8.9: the seam that lets a registered agent be given a prompt. It is built
-	// from the registry, so only a command that completed a real MCP handshake at
-	// `agent add` can ever be driven.
-	agentDrv, err := newAgentDriver(agentReg, filepath.Dir(cfg.WorkspaceDir), socketPath)
-	if err != nil {
-		return daemon.Options{}, err
-	}
-	// F8.10: the project's document corpus, read out of its workspace.
-	mem, err := newMemoryService(cfg.WorkspaceDir, projects, filepath.Dir(cfg.WorkspaceDir))
-	if err != nil {
-		return daemon.Options{}, err
-	}
-	var memSvc daemon.MemoryService
-	if mem != nil {
-		memSvc = mem
-	}
-	wsList := daemon.NewWorkspaceLister(cfg.WorkspaceDir, projects)
+	wsList := daemon.NewWorkspaceInitializer(cfg.WorkspaceDir, projects)
 	// F0.2 per project. The builder is nil when this host has no nix/devbox, and
 	// that is reported as "unavailable" rather than as a failure: nothing is wrong
 	// with the request, the machine simply cannot serve it, and telling an
@@ -856,14 +727,8 @@ func buildDaemonOptions(
 	envBuilder, envWhy := tryEnvBuilder(filepath.Dir(cfg.WorkspaceDir), log)
 	tcBuilder := newToolchainBuilder(projects, envBuilder, envWhy, cfg.Image, log)
 	var toolchains daemon.ToolchainBuilder = tcBuilder
-	// A typed nil would make daemon.Options.AgentDriver non-nil and register the
-	// route against nothing; the first prompt would panic.
-	var drv daemon.AgentDriver
-	if agentDrv != nil {
-		drv = agentDrv
-	}
 	return daemonOptions(cfg, socketPath, socketGroup, verifier, mgr, projects, vault, secretsSvc,
-		conns, agentReg, drv, changes, editor, memSvc, wsList, toolchains, log), nil
+		conns, wsList, toolchains, log), nil
 }
 
 // daemonOptions assembles the Options literal. Kept separate from
@@ -879,12 +744,7 @@ func daemonOptions(
 	vault broker.SecretManager,
 	secretsSvc *broker.SecretsService,
 	connections daemon.ConnectionService,
-	agentReg daemon.AgentRegistry,
-	agentDrv daemon.AgentDriver,
-	changes daemon.ChangeService,
-	editor daemon.PolicyEditor,
-	mem daemon.MemoryService,
-	wsList daemon.WorkspaceLister,
+	wsList daemon.WorkspaceInitializer,
 	toolchains daemon.ToolchainBuilder,
 	log *slog.Logger,
 ) daemon.Options {
@@ -897,23 +757,15 @@ func daemonOptions(
 		Projects:    projects,
 		Secrets:     vault, // narrow management surface (Put/List/Delete — no Get)
 		SecretsSvc:  secretsSvc,
-		// F8.2: the connection routes. Passed here rather than constructed inside
+		// F5.10: the connection routes. Passed here rather than constructed inside
 		// daemon.New so the composition root shows every operator surface in one
 		// place — and so a test can assert this one is wired.
 		Connections: connections,
-		// F8.5/F8.6/F8.7: the remaining operator surfaces. Each is passed here so
-		// the composition root shows every one in a single place — and so a test
-		// can assert it is wired, which is how the last three came to be missing.
-		Agents:       agentReg,
-		AgentDriver:  agentDrv,
-		Changes:      changes,
-		PolicyEditor: editor,
-		Memory:       mem,
-		Workspaces:   wsList,
-		Toolchains:   toolchains,
-		Ready:        sdNotifyReady,
-		Version:      version,
-		Logger:       log,
+		Workspaces:  wsList,
+		Toolchains:  toolchains,
+		Ready:       sdNotifyReady,
+		Version:     version,
+		Logger:      log,
 	}
 }
 

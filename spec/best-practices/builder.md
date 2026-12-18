@@ -9,7 +9,7 @@ You are a **senior** engineer. You implement one feature to spec, prove it works
 
 ## Language discipline
 - **Go (P0–P4, P6, UI):** idiomatic Go. `context.Context` on every blocking call. Errors wrapped with `%w` and layer context. No global mutable state. Goroutines have clear ownership + cancellation. Race detector clean.
-- **Rust (P5 secret paths):** `#![forbid(unsafe_code)]` except audited FFI boundaries. Secrets in `Zeroize`/`secrecy` types, zeroed on drop. No secret in `Debug`/`Display`. `clippy` clean, no `unwrap()` on untrusted input.
+- **Rust (optional, secret-critical paths only if moved to Rust):** `#![forbid(unsafe_code)]` except audited FFI boundaries. Secrets in `Zeroize`/`secrecy` types, zeroed on drop. No secret in `Debug`/`Display`. `clippy` clean, no `unwrap()` on untrusted input.
 
 ## Security-first coding (this product's whole value)
 - Assume the agent inside the sandbox is **fully hostile**. Every input from the sandbox is untrusted.

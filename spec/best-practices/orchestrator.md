@@ -7,7 +7,7 @@ The orchestrator is the workflow brain. **It reads and routes; it never writes c
 2. Determine the **active phase** (lowest phase with unfinished features, respecting MVP = P0–P4).
 3. If activating a P2–P6 phase for the first time, **first task = split its inline features into `features/F*.md`** at full depth (see global.md §6).
 4. Select the next feature whose `Status: todo` **and** all `Depends on:` are `approved`.
-5. Assign to the correct builder (Go for P0–P4/P6/UI; Rust for P5 secret paths).
+5. Assign to the Go builder (Rust only if a secret-critical path has been explicitly moved to Rust).
 6. Enforce the state machine; route failures back with written reasons.
 7. Escalate QA-passed features to the human for manual approval. Never approve on the human's behalf.
 

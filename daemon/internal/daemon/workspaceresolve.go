@@ -16,12 +16,9 @@ type ProjectLookup interface {
 
 // WorkspaceDirFor resolves a project's workspace directory.
 //
-// One function because there are two answers and three callers, and they were
-// diverging: a project that names its own directory gets it for sessions and for
-// the F8.4 skill assembly, and — until this existed — did NOT get it for memory
-// or for the workspace listing. Both kept reading <root>/ws-<project>, so an
-// operator who pointed a project at ~/opslify-workspace/thing and put a runbook
-// in it saw an empty Memory panel and a tree of the wrong directory.
+// One function so every caller agrees: a project that names its own directory
+// gets it for sessions and for the workspace listing; otherwise the workspace is
+// <root>/ws-<project>.
 //
 // A workspace has exactly one location and everything that reads it has to agree
 // on which.

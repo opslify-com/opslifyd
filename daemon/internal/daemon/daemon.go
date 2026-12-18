@@ -69,26 +69,13 @@ type Options struct {
 	// which is what F1.1-scope tests rely on.
 	Sessions SessionService
 	// Projects is the F8.1 project/environment registry backing the /v1/projects
-	// routes. nil keeps those routes 404 (the same opt-in shape as Sessions), so a
-	// daemon built without the control tower is unchanged.
+	// routes. nil keeps those routes 404 (the same opt-in shape as Sessions).
 	Projects ProjectService
-	// Agents is the F8.5 registry. nil => the routes are not registered at all,
-	// rather than registered and answering 404 — an endpoint that exists but never
-	// works is worse than one that does not exist.
-	Agents AgentRegistry
-	// AgentDriver runs a registered agent against a prompt. nil => the /run route
-	// is absent, and the cockpit's composer says so rather than failing on click.
-	AgentDriver AgentDriver
-	// Memory is the F8.10 project corpus. nil => the routes are absent.
-	Memory MemoryService
-	// Workspaces lists a project's workspace for the cockpit. nil => route absent.
-	Workspaces WorkspaceLister
+	// Workspaces creates a project's workspace directory at project create. nil =>
+	// no directory is created (no workspace root configured).
+	Workspaces WorkspaceInitializer
 	// Toolchains builds a project's own CLI set. nil => the daemon-wide one is used.
 	Toolchains ToolchainBuilder
-	// Changes is the F8.6 review surface. nil => the routes are not registered.
-	Changes ChangeService
-	// PolicyEditor is the F8.7 guardrail surface. nil => the routes are absent.
-	PolicyEditor PolicyEditor
 	// Secrets is the F5.6 secret MANAGEMENT surface (Put/List/Delete — the narrow
 	// broker.SecretManager, which has NO Get). nil keeps the /v1/secrets routes
 	// 404. There is deliberately no route that returns a secret value — Get is
@@ -118,16 +105,11 @@ type Daemon struct {
 	log          *slog.Logger
 	sessions     SessionService
 	projects     ProjectService
-	agentDriver  AgentDriver
-	memory       MemoryService
-	workspaces   WorkspaceLister
+	workspaces   WorkspaceInitializer
 	toolchains   ToolchainBuilder
 	secrets      broker.SecretManager
 	secretsSvc   *broker.SecretsService
 	connections  ConnectionService
-	agents       AgentRegistry
-	changes      ChangeService
-	policyEditor PolicyEditor
 
 	version  string
 	tier     string
@@ -157,13 +139,8 @@ func New(opts Options) (*Daemon, error) {
 		log:          opts.Logger,
 		sessions:     opts.Sessions,
 		projects:     opts.Projects,
-		agents:       opts.Agents,
-		agentDriver:  opts.AgentDriver,
-		memory:       opts.Memory,
 		workspaces:   opts.Workspaces,
 		toolchains:   opts.Toolchains,
-		changes:      opts.Changes,
-		policyEditor: opts.PolicyEditor,
 		secrets:      opts.Secrets,
 		secretsSvc:   opts.SecretsSvc,
 		connections:  opts.Connections,
@@ -227,7 +204,7 @@ func (d *Daemon) Listen() (net.Listener, error) {
 // http.ErrServerClosed). It calls Ready once serving begins.
 func (d *Daemon) Serve(ctx context.Context, ln net.Listener) error {
 	// ConnContext captures the peer's kernel-supplied credentials once per
-	// connection, so a human decision (F8.6) is attributed to whoever actually
+	// connection, so a human decision (an approval) is attributed to whoever actually
 	// made it rather than to whatever the request body claims.
 	srv := &http.Server{Handler: d.Handler(), ConnContext: connContext}
 

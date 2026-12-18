@@ -73,16 +73,15 @@
       ],
       "source": "spec/phases/p7-dx/README.md"
     },
-    "P8": {
-      "phase": "P8",
+    "P9": {
+      "phase": "P9",
       "depends_on": [],
       "depends_on_phases": [
-        "P3",
-        "P4",
         "P5",
-        "P7"
+        "P4",
+        "P3"
       ],
-      "source": "spec/phases/p8-control-tower/README.md"
+      "source": "spec/phases/p9-vault-first/README.md"
     }
   },
   "nodes": [
@@ -510,6 +509,28 @@
       ]
     },
     {
+      "id": "F4.5",
+      "phase": "P4",
+      "title": "Project & environment scopes",
+      "status": "approved",
+      "owner": "Builder (Go)",
+      "depends_on": [
+        "F2.2",
+        "F4.1"
+      ],
+      "depends_on_phases": [],
+      "blocks": [
+        "F5.10"
+      ],
+      "blocks_phases": [],
+      "source": "spec/phases/p4-policy/features/F4.5-project-environment-scopes.md",
+      "detailed": true,
+      "depends_on_resolved": [
+        "F2.2",
+        "F4.1"
+      ]
+    },
+    {
       "id": "F5.1",
       "phase": "P5",
       "title": "Executor-side credential injection (primary credential-blind model)",
@@ -525,6 +546,55 @@
       ],
       "blocks_phases": [],
       "source": "spec/phases/p5-broker/features/F5.1-executor-injection.md",
+      "detailed": true,
+      "depends_on_resolved": [
+        "F5.6"
+      ]
+    },
+    {
+      "id": "F5.10",
+      "phase": "P5",
+      "title": "Connection broker (kinds beyond HTTP)",
+      "status": "qa",
+      "owner": "Builder (Go)",
+      "depends_on": [
+        "F5.6",
+        "F5.7",
+        "F5.9",
+        "F5.11",
+        "F4.5"
+      ],
+      "depends_on_phases": [],
+      "blocks": [
+        "F9.4"
+      ],
+      "blocks_phases": [],
+      "source": "spec/phases/p5-broker/features/F5.10-connection-broker.md",
+      "detailed": true,
+      "depends_on_resolved": [
+        "F4.5",
+        "F5.11",
+        "F5.6",
+        "F5.7",
+        "F5.9"
+      ]
+    },
+    {
+      "id": "F5.11",
+      "phase": "P5",
+      "title": "Secret references, consumers and rotation",
+      "status": "qa",
+      "owner": "Builder (Go)",
+      "depends_on": [
+        "F5.6"
+      ],
+      "depends_on_phases": [],
+      "blocks": [
+        "F5.10",
+        "F9.1"
+      ],
+      "blocks_phases": [],
+      "source": "spec/phases/p5-broker/features/F5.11-secret-references.md",
       "detailed": true,
       "depends_on_resolved": [
         "F5.6"
@@ -705,7 +775,10 @@
         "F4.2",
         "F4.3",
         "F4.4",
+        "F4.5",
         "F5.1",
+        "F5.10",
+        "F5.11",
         "F5.2",
         "F5.3",
         "F5.4",
@@ -736,7 +809,10 @@
         "F4.2",
         "F4.3",
         "F4.4",
+        "F4.5",
         "F5.1",
+        "F5.10",
+        "F5.11",
         "F5.2",
         "F5.3",
         "F5.4",
@@ -767,7 +843,10 @@
         "F4.2",
         "F4.3",
         "F4.4",
+        "F4.5",
         "F5.1",
+        "F5.10",
+        "F5.11",
         "F5.2",
         "F5.3",
         "F5.4",
@@ -798,7 +877,10 @@
         "F4.2",
         "F4.3",
         "F4.4",
+        "F4.5",
         "F5.1",
+        "F5.10",
+        "F5.11",
         "F5.2",
         "F5.3",
         "F5.4",
@@ -829,7 +911,10 @@
         "F4.2",
         "F4.3",
         "F4.4",
+        "F4.5",
         "F5.1",
+        "F5.10",
+        "F5.11",
         "F5.2",
         "F5.3",
         "F5.4",
@@ -860,7 +945,10 @@
         "F4.2",
         "F4.3",
         "F4.4",
+        "F4.5",
         "F5.1",
+        "F5.10",
+        "F5.11",
         "F5.2",
         "F5.3",
         "F5.4",
@@ -968,253 +1056,137 @@
       ]
     },
     {
-      "id": "F8.1",
-      "phase": "P8",
-      "title": "Project & environment model",
-      "status": "approved",
-      "owner": "Builder (Go)",
-      "depends_on": [
-        "F2.2",
-        "F4.1"
-      ],
-      "depends_on_phases": [],
-      "blocks": [
-        "F8.2",
-        "F8.3",
-        "F8.4",
-        "F8.5",
-        "F8.6",
-        "F8.7"
-      ],
-      "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.1-project-environment-model.md",
-      "detailed": true,
-      "depends_on_resolved": [
-        "F2.2",
-        "F4.1"
-      ]
-    },
-    {
-      "id": "F8.10",
-      "phase": "P8",
-      "title": "Project memory (retrieved, not injected)",
-      "status": "planned",
-      "owner": "Builder (Go)",
-      "depends_on": [
-        "F8.1",
-        "F8.4"
-      ],
-      "depends_on_phases": [],
-      "blocks": [
-        "F8.8"
-      ],
-      "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.10-project-memory.md",
-      "detailed": true,
-      "depends_on_resolved": [
-        "F8.1",
-        "F8.4"
-      ]
-    },
-    {
-      "id": "F8.2",
-      "phase": "P8",
-      "title": "Connection broker (kinds beyond HTTP)",
-      "status": "planned",
+      "id": "F9.1",
+      "phase": "P9",
+      "title": "Backend registry + ref addressing",
+      "status": "todo",
       "owner": "Builder (Go)",
       "depends_on": [
         "F5.6",
-        "F5.7",
-        "F5.9",
-        "F8.1",
-        "F8.3"
+        "F5.11"
       ],
       "depends_on_phases": [],
       "blocks": [
-        "F8.8"
+        "F9.2"
       ],
       "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.2-connection-broker.md",
+      "source": "spec/phases/p9-vault-first/features/F9.1-backend-registry.md",
       "detailed": true,
       "depends_on_resolved": [
-        "F5.6",
-        "F5.7",
-        "F5.9",
-        "F8.1",
-        "F8.3"
+        "F5.11",
+        "F5.6"
       ]
     },
     {
-      "id": "F8.3",
-      "phase": "P8",
-      "title": "Secrets surface (the reference model)",
-      "status": "planned",
-      "owner": "Builder (Go + SPA)",
-      "depends_on": [
-        "F5.6",
-        "F8.1"
-      ],
-      "depends_on_phases": [],
-      "blocks": [
-        "F8.2",
-        "F8.8"
-      ],
-      "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.3-secrets-surface.md",
-      "detailed": true,
-      "depends_on_resolved": [
-        "F5.6",
-        "F8.1"
-      ]
-    },
-    {
-      "id": "F8.4",
-      "phase": "P8",
-      "title": "Instructions & skills (layered agent context)",
-      "status": "planned",
+      "id": "F9.2",
+      "phase": "P9",
+      "title": "HashiCorp Vault / OpenBao SecretBackend",
+      "status": "todo",
       "owner": "Builder (Go)",
       "depends_on": [
-        "F8.1"
+        "F9.1"
       ],
       "depends_on_phases": [],
       "blocks": [
-        "F8.5",
-        "F8.8",
-        "F8.9"
+        "F9.3",
+        "F9.5"
       ],
       "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.4-instructions-and-skills.md",
+      "source": "spec/phases/p9-vault-first/features/F9.2-vault-backend.md",
       "detailed": true,
       "depends_on_resolved": [
-        "F8.1"
+        "F9.1"
       ]
     },
     {
-      "id": "F8.5",
-      "phase": "P8",
-      "title": "Agent registry (bring your own agent)",
-      "status": "planned",
+      "id": "F9.3",
+      "phase": "P9",
+      "title": "Dynamic secrets + per-session leases",
+      "status": "todo",
       "owner": "Builder (Go)",
       "depends_on": [
-        "F2.1",
-        "F8.1",
-        "F8.4"
+        "F9.2",
+        "F5.1",
+        "F5.3"
       ],
       "depends_on_phases": [],
       "blocks": [
-        "F8.9"
+        "F9.4",
+        "F9.6"
       ],
       "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.5-agent-registry.md",
+      "source": "spec/phases/p9-vault-first/features/F9.3-dynamic-secrets-leases.md",
       "detailed": true,
       "depends_on_resolved": [
-        "F2.1",
-        "F8.1",
-        "F8.4"
+        "F5.1",
+        "F5.3",
+        "F9.2"
       ]
     },
     {
-      "id": "F8.6",
-      "phase": "P8",
-      "title": "Change as the unit of work",
-      "status": "planned",
+      "id": "F9.4",
+      "phase": "P9",
+      "title": "Vault-backed connections (http, kubernetes, ssh)",
+      "status": "todo",
       "owner": "Builder (Go)",
       "depends_on": [
-        "F4.3",
-        "F4.4",
-        "F8.1"
+        "F9.3",
+        "F5.10"
       ],
       "depends_on_phases": [],
       "blocks": [
-        "F8.7",
-        "F8.8",
-        "F8.9"
+        "F9.6"
       ],
       "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.6-change-object.md",
+      "source": "spec/phases/p9-vault-first/features/F9.4-vault-backed-connections.md",
       "detailed": true,
       "depends_on_resolved": [
-        "F4.3",
-        "F4.4",
-        "F8.1"
+        "F5.10",
+        "F9.3"
       ]
     },
     {
-      "id": "F8.7",
-      "phase": "P8",
-      "title": "Policy editing as a Change",
-      "status": "planned",
-      "owner": "Builder (Go + SPA)",
+      "id": "F9.5",
+      "phase": "P9",
+      "title": "Audit correlation with Vault's audit device",
+      "status": "todo",
+      "owner": "Builder (Go)",
       "depends_on": [
-        "F4.1",
-        "F8.1",
-        "F8.6"
+        "F9.2",
+        "F3.1"
       ],
       "depends_on_phases": [],
       "blocks": [
-        "F8.8"
+        "F9.6"
       ],
       "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.7-policy-as-change.md",
+      "source": "spec/phases/p9-vault-first/features/F9.5-audit-correlation.md",
       "detailed": true,
       "depends_on_resolved": [
-        "F4.1",
-        "F8.1",
-        "F8.6"
+        "F3.1",
+        "F9.2"
       ]
     },
     {
-      "id": "F8.8",
-      "phase": "P8",
-      "title": "Cockpit UI",
-      "status": "planned",
-      "owner": "Builder (SPA)",
+      "id": "F9.6",
+      "phase": "P9",
+      "title": "Vault integration + red-team suite",
+      "status": "todo",
+      "owner": "Builder (Go) + QA",
       "depends_on": [
-        "F7.1",
-        "F7.4",
-        "F8.2",
-        "F8.3",
-        "F8.4",
-        "F8.6",
-        "F8.7",
-        "F8.10"
+        "F9.3",
+        "F9.4",
+        "F9.5"
       ],
       "depends_on_phases": [],
       "blocks": [],
       "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.8-cockpit-ui.md",
+      "source": "spec/phases/p9-vault-first/features/F9.6-vault-integration-suite.md",
       "detailed": true,
       "depends_on_resolved": [
-        "F7.1",
-        "F7.4",
-        "F8.10",
-        "F8.2",
-        "F8.3",
-        "F8.4",
-        "F8.6",
-        "F8.7"
-      ]
-    },
-    {
-      "id": "F8.9",
-      "phase": "P8",
-      "title": "Reviewer agent (adversarial review of a Change)",
-      "status": "planned",
-      "owner": "Builder (Go)",
-      "depends_on": [
-        "F8.4",
-        "F8.5",
-        "F8.6"
-      ],
-      "depends_on_phases": [],
-      "blocks": [],
-      "blocks_phases": [],
-      "source": "spec/phases/p8-control-tower/features/F8.9-reviewer-agent.md",
-      "detailed": true,
-      "depends_on_resolved": [
-        "F8.4",
-        "F8.5",
-        "F8.6"
+        "F9.3",
+        "F9.4",
+        "F9.5"
       ]
     }
   ],
@@ -1336,8 +1308,40 @@
       "to": "F4.4"
     },
     {
+      "from": "F2.2",
+      "to": "F4.5"
+    },
+    {
+      "from": "F4.1",
+      "to": "F4.5"
+    },
+    {
       "from": "F5.6",
       "to": "F5.1"
+    },
+    {
+      "from": "F4.5",
+      "to": "F5.10"
+    },
+    {
+      "from": "F5.11",
+      "to": "F5.10"
+    },
+    {
+      "from": "F5.6",
+      "to": "F5.10"
+    },
+    {
+      "from": "F5.7",
+      "to": "F5.10"
+    },
+    {
+      "from": "F5.9",
+      "to": "F5.10"
+    },
+    {
+      "from": "F5.6",
+      "to": "F5.11"
     },
     {
       "from": "F5.1",
@@ -1400,7 +1404,19 @@
       "to": "F6.1"
     },
     {
+      "from": "F4.5",
+      "to": "F6.1"
+    },
+    {
       "from": "F5.1",
+      "to": "F6.1"
+    },
+    {
+      "from": "F5.10",
+      "to": "F6.1"
+    },
+    {
+      "from": "F5.11",
       "to": "F6.1"
     },
     {
@@ -1452,7 +1468,19 @@
       "to": "F6.2"
     },
     {
+      "from": "F4.5",
+      "to": "F6.2"
+    },
+    {
       "from": "F5.1",
+      "to": "F6.2"
+    },
+    {
+      "from": "F5.10",
+      "to": "F6.2"
+    },
+    {
+      "from": "F5.11",
       "to": "F6.2"
     },
     {
@@ -1504,7 +1532,19 @@
       "to": "F6.3"
     },
     {
+      "from": "F4.5",
+      "to": "F6.3"
+    },
+    {
       "from": "F5.1",
+      "to": "F6.3"
+    },
+    {
+      "from": "F5.10",
+      "to": "F6.3"
+    },
+    {
+      "from": "F5.11",
       "to": "F6.3"
     },
     {
@@ -1556,7 +1596,19 @@
       "to": "F6.4"
     },
     {
+      "from": "F4.5",
+      "to": "F6.4"
+    },
+    {
       "from": "F5.1",
+      "to": "F6.4"
+    },
+    {
+      "from": "F5.10",
+      "to": "F6.4"
+    },
+    {
+      "from": "F5.11",
       "to": "F6.4"
     },
     {
@@ -1608,7 +1660,19 @@
       "to": "F6.5"
     },
     {
+      "from": "F4.5",
+      "to": "F6.5"
+    },
+    {
       "from": "F5.1",
+      "to": "F6.5"
+    },
+    {
+      "from": "F5.10",
+      "to": "F6.5"
+    },
+    {
+      "from": "F5.11",
       "to": "F6.5"
     },
     {
@@ -1660,7 +1724,19 @@
       "to": "F6.6"
     },
     {
+      "from": "F4.5",
+      "to": "F6.6"
+    },
+    {
       "from": "F5.1",
+      "to": "F6.6"
+    },
+    {
+      "from": "F5.10",
+      "to": "F6.6"
+    },
+    {
+      "from": "F5.11",
       "to": "F6.6"
     },
     {
@@ -1728,132 +1804,56 @@
       "to": "F7.5"
     },
     {
-      "from": "F2.2",
-      "to": "F8.1"
-    },
-    {
-      "from": "F4.1",
-      "to": "F8.1"
-    },
-    {
-      "from": "F8.1",
-      "to": "F8.10"
-    },
-    {
-      "from": "F8.4",
-      "to": "F8.10"
+      "from": "F5.11",
+      "to": "F9.1"
     },
     {
       "from": "F5.6",
-      "to": "F8.2"
+      "to": "F9.1"
     },
     {
-      "from": "F5.7",
-      "to": "F8.2"
+      "from": "F9.1",
+      "to": "F9.2"
     },
     {
-      "from": "F5.9",
-      "to": "F8.2"
+      "from": "F5.1",
+      "to": "F9.3"
     },
     {
-      "from": "F8.1",
-      "to": "F8.2"
+      "from": "F5.3",
+      "to": "F9.3"
     },
     {
-      "from": "F8.3",
-      "to": "F8.2"
+      "from": "F9.2",
+      "to": "F9.3"
     },
     {
-      "from": "F5.6",
-      "to": "F8.3"
+      "from": "F5.10",
+      "to": "F9.4"
     },
     {
-      "from": "F8.1",
-      "to": "F8.3"
+      "from": "F9.3",
+      "to": "F9.4"
     },
     {
-      "from": "F8.1",
-      "to": "F8.4"
+      "from": "F3.1",
+      "to": "F9.5"
     },
     {
-      "from": "F2.1",
-      "to": "F8.5"
+      "from": "F9.2",
+      "to": "F9.5"
     },
     {
-      "from": "F8.1",
-      "to": "F8.5"
+      "from": "F9.3",
+      "to": "F9.6"
     },
     {
-      "from": "F8.4",
-      "to": "F8.5"
+      "from": "F9.4",
+      "to": "F9.6"
     },
     {
-      "from": "F4.3",
-      "to": "F8.6"
-    },
-    {
-      "from": "F4.4",
-      "to": "F8.6"
-    },
-    {
-      "from": "F8.1",
-      "to": "F8.6"
-    },
-    {
-      "from": "F4.1",
-      "to": "F8.7"
-    },
-    {
-      "from": "F8.1",
-      "to": "F8.7"
-    },
-    {
-      "from": "F8.6",
-      "to": "F8.7"
-    },
-    {
-      "from": "F7.1",
-      "to": "F8.8"
-    },
-    {
-      "from": "F7.4",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.10",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.2",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.3",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.4",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.6",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.7",
-      "to": "F8.8"
-    },
-    {
-      "from": "F8.4",
-      "to": "F8.9"
-    },
-    {
-      "from": "F8.5",
-      "to": "F8.9"
-    },
-    {
-      "from": "F8.6",
-      "to": "F8.9"
+      "from": "F9.5",
+      "to": "F9.6"
     }
   ],
   "topological_order": [
@@ -1874,40 +1874,39 @@
     "F3.2",
     "F7.3",
     "F4.2",
+    "F4.5",
     "F5.6",
-    "F8.1",
     "F3.4",
     "F3.5",
     "F4.3",
     "F5.1",
+    "F5.11",
     "F5.4",
     "F7.2",
-    "F8.3",
-    "F8.4",
     "F7.1",
     "F4.4",
     "F5.2",
     "F5.3",
-    "F8.10",
-    "F8.5",
+    "F9.1",
     "F7.4",
     "F3.6",
-    "F8.6",
     "F5.5",
     "F5.7",
-    "F8.7",
-    "F8.9",
+    "F9.2",
     "F5.8",
+    "F9.3",
+    "F9.5",
     "F5.9",
     "F7.5",
+    "F5.10",
     "F6.1",
     "F6.2",
     "F6.3",
     "F6.4",
     "F6.5",
     "F6.6",
-    "F8.2",
-    "F8.8"
+    "F9.4",
+    "F9.6"
   ],
   "valid": true,
   "errors": [],

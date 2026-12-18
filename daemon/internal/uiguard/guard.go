@@ -1,10 +1,10 @@
 // Package uiguard holds the F7.1 browser-facing guards: the per-launch token, the
 // DNS-rebinding Host check, and the loopback assertions.
 //
-// It is a package rather than code inside one binary because BOTH the daemon's
-// built-in UI and the separate tower binary must apply exactly these rules. Two
-// copies of a security guard drift — one gets a fix the other does not — and the
-// one that drifts is reachable by any local page.
+// It is a package rather than code inside one binary so that every browser-facing
+// surface applies exactly these rules. Two copies of a security guard drift — one
+// gets a fix the other does not — and the one that drifts is reachable by any
+// local page.
 package uiguard
 
 import (
@@ -170,8 +170,8 @@ func AssertLoopbackAddr(addr net.Addr) error {
 //
 // It exists because AssertLoopbackHost takes a bare HOST, and every caller
 // actually holds a host:port — a flag value, a listener address. Passing the
-// whole thing to the host check fails closed, which is safe but useless, and the
-// first version of the tower did exactly that. One helper with the right shape
+// whole thing to the host check fails closed, which is safe but useless, and an
+// earlier caller did exactly that. One helper with the right shape
 // beats each caller remembering to split.
 func AssertLoopbackBindAddr(addr string) error {
 	host, _, err := net.SplitHostPort(addr)

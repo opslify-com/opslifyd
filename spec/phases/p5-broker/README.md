@@ -33,7 +33,14 @@ Rust (broker core, L7 proxy: hyper + rustls), Go (adapters/glue), per-session mT
 - SQLite `vault.db`, age/NaCl encryption, key in OS keyring / passphrase, perms 0600. Call-time injection only. `pip`/`npm`/`go` routed through daemon caching proxy (index-url/registry/GOPROXY) with allowlist + Sigstore/attestation + `pkg.install` hash events. **Closes the poisoned-dependency exfil path AND solves the checksum-vs-MITM conflict from F5.2.**
 
 ### F5.6 — SecretBackend interface + audit
-- `SecretBackend` (Get/Put/List/Delete) — local vault default; Vault/OpenBao/ASM documented later. Every resolution emits `cred.resolve {tier, provider, scope, ttl, policy_rule, success}`.
+- `SecretBackend` (Get/Put/List/Delete) — local vault default; HashiCorp Vault / OpenBao delivered in P9; ASM later. Every resolution emits `cred.resolve {tier, provider, scope, ttl, policy_rule, success}`.
+
+### Built after the inline plan (full specs in `features/`)
+- **F5.7** broker egress integration · **F5.8** sandbox↔broker reachability · **F5.9** credential-blind reachability on a real host.
+- **F5.10 — Connection broker** (formerly F8.2): one `Connection` interface with kinds `http`, `kubernetes` (credential-free kubeconfig), `ssh` (destination-constrained, sign-only agent).
+- **F5.11 — Secret references** (formerly F8.3): refs, consumer index, rotation; values stay write-only.
+
+HashiCorp Vault as a `SecretBackend` (originally "documented later" in F5.6) is now its own phase: [P9 — Vault-first](../p9-vault-first/README.md).
 
 ## Phase acceptance
 - [ ] All acceptance criteria pass; every authenticated call has a matching `cred.resolve` event; red-team recovers no plaintext secret from FS/env/proc/shim beyond scoped short-lived tokens.

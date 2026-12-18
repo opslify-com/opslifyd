@@ -47,12 +47,10 @@ cline-test/
 #
 # Listed as explicit PATHS, one per place a build actually drops one. The obvious
 # shorthand is the binary's bare name, which matches at any depth — and also
-# matches the SOURCE DIRECTORIES cmd/opslify/ and cmd/opslify-tower/, quietly
+# matches the SOURCE DIRECTORY cmd/opslify/, quietly
 # ignoring every new file in them. A rule that hides the code it was meant to
 # protect is worse than the 31MB it was written to stop.
 /daemon/opslifyd
 /daemon/opslify
-/daemon/opslify-tower
 /daemon/cmd/opslifyd/opslifyd
 /daemon/cmd/opslify/opslify
-/daemon/cmd/opslify-tower/opslify-tower

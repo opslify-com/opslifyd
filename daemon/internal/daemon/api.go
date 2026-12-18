@@ -51,12 +51,6 @@ func (d *Daemon) Handler() http.Handler {
 	// exactly the state an operator setting one up for the first time is in.
 	d.registerConnectionRoutes(mux)
 	d.registerProjectRoutes(mux)
-	d.registerMemoryRoutes(mux)
-	d.registerWorkspaceTreeRoutes(mux)
-	d.registerProjectDocRoutes(mux)
-	d.registerAgentRoutes(mux)
-	d.registerChangeRoutes(mux)
-	d.registerPolicyEditRoutes(mux)
 	return mux
 }
 

@@ -16,7 +16,7 @@ import (
 
 // projectCmd is the F8.1 project surface: create, ls, show. A project gathers
 // what one body of work needs — the repo it lives in and the capability map
-// (role → tool) later features route skills and tool contracts off — and owns the
+// (role → tool) its sandbox toolchain is derived from — and owns the
 // environments it is delivered through.
 func projectCmd() *cobra.Command {
 	cmd := &cobra.Command{
@@ -107,7 +107,7 @@ func projectCreateCmd() *cobra.Command {
 // projectToolsCmd edits a project's role → tool map after creation.
 //
 // The map was previously settable only at `project create`, which meant adding a
-// tool to an existing project was impossible from anywhere — CLI or cockpit. The
+// tool to an existing project was impossible from anywhere. The
 // wire operation is a whole-map PUT; add and rm read the current map, change one
 // entry and send the result, so the sub-commands people actually want exist
 // without a merge endpoint behind them.

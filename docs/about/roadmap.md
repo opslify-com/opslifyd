@@ -1,6 +1,8 @@
 # Roadmap
 
-opslifyd is built in phases. This page tracks what's done and what's planned. It's a living
+opslifyd is a **secure execution sandbox for AI agents with a credential broker in front of it**:
+agents run real infrastructure commands in a hardened sandbox and authenticate through the broker,
+so they never hold a secret. It is built in phases. This page tracks what's done and what's planned. It's a living
 document — the [changelog](#changelog) at the bottom records notable changes.
 
 ## Done
@@ -12,6 +14,7 @@ document — the [changelog](#changelog) at the bottom records notable changes.
 | **P3** | Tamper-evident audit (hash chain + Ed25519 seal), redaction, durable trace, embedded local UI. |
 | **P4** | Policy engine, human approval gates, dry-run for destructive ops. |
 | **P5** | Credential-blind broker — encrypted vault, L7 egress injection, cloud adapters (AWS/GCP/Azure), OAuth2 device flow, registry proxy, live reachability. |
+| **P5+** | Connection broker: `http`, `kubernetes` (credential-free kubeconfig) and `ssh` (sign-only, destination-constrained agent); secret references with consumer tracking and rotation. *(in final QA)* |
 | **P7** | Developer experience — key UX, host-linked workspaces + auto sync, full UI parity, gated package install. |
 | **Install** | One-command installer + systemd service (no sudo for daily use). |
 
@@ -19,6 +22,7 @@ document — the [changelog](#changelog) at the bottom records notable changes.
 
 | Area | Description |
 |---|---|
+| **HashiCorp Vault backend (next)** | Resolve secrets straight from the Vault (or OpenBao) you already run, using AppRole / JWT / Kubernetes auth. Dynamic AWS, database, Kubernetes and SSH credentials are leased per sandbox session and revoked when it ends. Every credential use correlates with Vault's own audit log. |
 | **Team/cloud dashboard** | An optional, opt-in plane for shared audit retention and multi-user access with real auth/RBAC (the daemon already has a resumable trace uploader). |
 | **Compliance reporting** | Exportable reports over the audit trail. |
 | **More sandbox backends** | Firecracker / Kata microVMs as additional isolation tiers — a "batteries" model so operators pick the boundary that fits. |
