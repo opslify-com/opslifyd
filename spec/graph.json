@@ -1171,7 +1171,7 @@
       "id": "F9.6",
       "phase": "P9",
       "title": "Vault integration + red-team suite",
-      "status": "todo",
+      "status": "in-progress",
       "owner": "Builder (Go) + QA",
       "depends_on": [
         "F9.3",

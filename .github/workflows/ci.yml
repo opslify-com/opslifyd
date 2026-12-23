@@ -84,3 +84,78 @@ jobs:
           OPSLIFY_INTEGRATION: "1"
           COSIGN_PASSWORD: ""
         run: go test -v -run 'Integration' ./internal/env/...
+
+  # F9.6: the live Vault suite, against a real Vault AND a real OpenBao dev
+  # server. The root token is used once, by setup.sh, to configure the server;
+  # the daemon under test logs in with AppRole and the checks on Vault's side
+  # use a non-root `observer` token. Make this check required for merge in the
+  # branch protection settings (it runs on every PR, so it can be required).
+  vault:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: vault
+            image: hashicorp/vault:1.18
+          - kind: openbao
+            image: openbao/openbao:2.1.0
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-postgres-not-secret
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 2s --health-retries 30
+      localstack:
+        image: localstack/localstack:3.8
+        env:
+          SERVICES: iam,sts
+        ports: ["4566:4566"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: daemon/go.mod
+          cache: true
+          cache-dependency-path: daemon/go.sum
+
+      - name: Start ${{ matrix.kind }} dev server
+        run: |
+          root=$(openssl rand -hex 16)
+          echo "::add-mask::$root"
+          echo "ROOT_TOKEN=$root" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/audit" && chmod 0777 "$RUNNER_TEMP/audit"
+          # Both images' entrypoints read the dev token and listen address from
+          # the environment (VAULT_* for Vault, BAO_* for OpenBao).
+          docker run -d --name vault --network host --cap-add IPC_LOCK \
+            -e SKIP_SETCAP=1 \
+            -e VAULT_DEV_ROOT_TOKEN_ID="$root" -e VAULT_DEV_LISTEN_ADDRESS=127.0.0.1:8200 \
+            -e BAO_DEV_ROOT_TOKEN_ID="$root" -e BAO_DEV_LISTEN_ADDRESS=127.0.0.1:8200 \
+            -v "$RUNNER_TEMP/audit:/audit" \
+            ${{ matrix.image }} server -dev
+
+      - name: Configure (AppRole, KV, database, aws, ssh CA, audit)
+        env:
+          VAULT_ADDR: http://127.0.0.1:8200
+          KIND: ${{ matrix.kind }}
+          AUDIT_PATH: /audit/audit.log
+          PG_URL: 127.0.0.1:5432
+          PG_PASSWORD: ci-postgres-not-secret
+          AWS_ENDPOINT: http://127.0.0.1:4566
+        run: |
+          OUT="$GITHUB_ENV" AUDIT_HOST_PATH="$RUNNER_TEMP/audit/audit.log" bash scripts/vault-ci/setup.sh
+          # The root token is not needed again: drop it from the job.
+          echo "ROOT_TOKEN=" >> "$GITHUB_ENV"
+
+      - name: Live suite (F9.1–F9.5 acceptance, lease leak)
+        working-directory: daemon
+        env:
+          OPSLIFY_VAULT_LEAK_CYCLES: "20"
+        run: go test -race -count=1 -v -run 'Live' ./internal/hcvault/
+
+      - name: Server logs
+        if: failure()
+        run: docker logs vault 2>&1 | tail -200

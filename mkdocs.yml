@@ -95,6 +95,7 @@ nav:
       - Agent setup (skill file): guides/agent-skill.md
       - Authenticate any service: guides/authentication.md
       - Providers & secret managers: guides/providers.md
+      - HashiCorp Vault & OpenBao: guides/vault.md
       - Credential-blind API access: guides/credential-blind-gitlab.md
       - Install packages: guides/install-packages.md
       - Manage secrets: guides/secrets.md
