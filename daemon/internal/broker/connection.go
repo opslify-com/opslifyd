@@ -9,6 +9,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/opslify-com/opslifyd/internal/secretref"
+	"github.com/opslify-com/opslifyd/internal/trace"
 )
 
 // A Connection is how a credential reaches an upstream WITHOUT the sandbox ever
@@ -113,6 +117,12 @@ type SessionContext struct {
 	// kind must never work around that by disabling verification, which would make
 	// the sandbox accept ANY certificate, not merely ours.
 	ProxyCAPEM []byte
+	// TTL bounds anything a kind has issued for the session (F9.4: a Vault-signed
+	// ssh certificate's validity). Zero means no bound is known.
+	TTL time.Duration
+	// Rec is the session's trace recorder, for a kind that records what it
+	// issued (nil is a valid no-op).
+	Rec *trace.Recorder
 }
 
 // InjectedFile is a file a kind writes for the sandbox to use.
@@ -334,13 +344,25 @@ func (s ConnectionSpec) ValidateSpec() error {
 	if s.SecretRef == "" {
 		return fmt.Errorf("%w: connection %q needs a secret ref (a connection never holds a value)", ErrInvalidInput, s.Name)
 	}
-	if err := ValidateRef(s.SecretRef); err != nil {
+	if err := validateConnectionRef(s.SecretRef); err != nil {
 		return err
 	}
 	for _, h := range s.Hosts {
 		if err := validateHost(h); err != nil {
 			return fmt.Errorf("%w: connection %q: %v", ErrInvalidInput, s.Name, err)
 		}
+	}
+	return nil
+}
+
+// validateConnectionRef accepts a bare local ref (the local vault's naming
+// rule, as before) or any F9.1 backend-prefixed ref ("vault:kv/data/x#token").
+func validateConnectionRef(ref string) error {
+	if !strings.ContainsRune(ref, ':') {
+		return ValidateRef(ref)
+	}
+	if _, err := secretref.Parse(ref); err != nil {
+		return fmt.Errorf("%w: secret ref %q: %v", ErrInvalidInput, ref, err)
 	}
 	return nil
 }

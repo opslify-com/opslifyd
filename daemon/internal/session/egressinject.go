@@ -129,6 +129,7 @@ type sessionEgress struct {
 	addr  string
 	caPEM []byte
 	close func()
+	proxy *egressproxy.Proxy // F9.4: to install the session's lease-backed resolver
 }
 
 // isEgressInjectRef reports whether ref is designated for egress-boundary injection
@@ -254,6 +255,7 @@ func (ei *EgressInjector) buildForSession(sessionID string, resolved policy.Reso
 		}
 	}
 	return &sessionEgress{
+		proxy: proxy,
 		addr:  addr,
 		caPEM: caPEM,
 		close: func() {

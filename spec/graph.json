@@ -1127,7 +1127,7 @@
       "id": "F9.4",
       "phase": "P9",
       "title": "Vault-backed connections (http, kubernetes, ssh)",
-      "status": "todo",
+      "status": "qa",
       "owner": "Builder (Go)",
       "depends_on": [
         "F9.3",

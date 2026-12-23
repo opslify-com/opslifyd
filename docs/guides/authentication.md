@@ -161,6 +161,59 @@ opslify creds add
 Configure the service under `oauth2:` in the config. See
 [Manage secrets](secrets.md).
 
+## Connections backed by HashiCorp Vault
+
+Any connection's secret can live in HashiCorp Vault or OpenBao instead of the local vault: give
+`--secret` a backend-prefixed ref (add the backend first with `opslify backend add`). Grant the
+same ref in policy `creds`. What the sandbox receives does not change.
+
+**HTTP**: read a stored token from KV:
+
+```bash
+opslify connection add gitlab --kind http --host gitlab.example.com \
+  --secret 'vault:kv/data/ci/gitlab#token'
+```
+
+**Kubernetes**: either a stored token (`vault:kv/data/k8s#token`), or a token Vault's
+Kubernetes secrets engine issues **per session**:
+
+```bash
+opslify connection add prod --kind kubernetes --host api.prod.example:6443 \
+  --secret 'vault:kubernetes/creds/deployer#service_account_token' \
+  --config namespace=apps
+```
+
+The token is issued in the connection's namespace when the session starts, reused until it
+nears expiry, added by the session proxy, and revoked when the session ends. The sandbox still
+gets a kubeconfig with no credential in it. If Vault cannot issue the token, the session is
+refused, with an error that names the connection and the reason.
+
+A per-session token narrows *when* a stolen token works; it does not limit *what* it can do. An
+agent allowed to run `kubectl get secret` can still read secrets during the session. Scope the
+Vault role (`allowed_kubernetes_namespaces`, a Role with only the verbs the agent needs) to
+limit that.
+
+**SSH**: either a stored private key (`vault:kv/data/ssh#private_key`), or Vault's SSH CA:
+
+```bash
+opslify connection add fleet --kind ssh --host prod-web-01 --host prod-web-02 \
+  --secret 'vault:ssh/sign/deploy' \
+  --config known_hosts_path=/etc/opslify/known_hosts \
+  --config "principals=deploy ops"
+```
+
+For each session the daemon generates a new key and has Vault sign it as a user certificate
+for those principals, valid no longer than the session. Key and certificate are loaded into
+the session's agent under the same destination constraints as a stored key; the sandbox gets
+only the agent socket. Hosts must trust the CA (`TrustedUserCAKeys`). Keep the role's
+`default_extensions` minimal. Vault's SSH OTP mode (`ssh/creds/...`) is refused, because it
+puts a password in the sandbox.
+
+`opslify connection add` and `connection test` ask Vault which engine serves the ref and refuse
+a combination that cannot work, so mistakes show up when you add the connection, not at
+session start. Every Vault request a session makes carries its session id (see
+[Verify the audit trail](verify-audit.md)).
+
 ---
 
 ## Keeping track: who used which credential

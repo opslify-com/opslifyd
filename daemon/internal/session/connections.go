@@ -10,6 +10,7 @@ import (
 
 	"github.com/opslify-com/opslifyd/internal/broker"
 	"github.com/opslify-com/opslifyd/internal/egressproxy"
+	"github.com/opslify-com/opslifyd/internal/secretref"
 )
 
 // ConnectionSource resolves the F8.2 connections in force for one scope.
@@ -28,6 +29,9 @@ type sessionConnections struct {
 	// excluded is the set of refs resolved at a connection boundary, which must
 	// therefore never reach F5.1 environment injection.
 	excluded map[string]bool
+	// leaseParams holds, per canonical ref, the engine parameters of a connection
+	// whose ref may be leased (F9.4 kubernetes: the namespace).
+	leaseParams map[string]map[string]string
 }
 
 // close tears everything down, continuing past the first failure so one stuck
@@ -69,8 +73,15 @@ func (m *Manager) resolveConnections(s *Session) ([]broker.Connection, error) {
 	}
 	state := &sessionConnections{excluded: map[string]bool{}}
 	for _, c := range conns {
+		lp, leasable := c.(broker.LeaseParamser)
 		for _, ref := range c.SecretRefs() {
 			state.excluded[ref] = true
+			if leasable {
+				if state.leaseParams == nil {
+					state.leaseParams = map[string]map[string]string{}
+				}
+				state.leaseParams[secretref.CanonicalOrSelf(ref)] = lp.LeaseParams()
+			}
 		}
 	}
 	s.conns = state
@@ -115,6 +126,8 @@ func (m *Manager) buildConnections(ctx context.Context, s *Session, conns []brok
 		ProxyAddr:     proxyAddr,
 		ProxyCAPEM:    proxyCA,
 		AdvertiseHost: proxyAddr,
+		TTL:           s.TTL,
+		Rec:           s.rec,
 	}
 
 	var merged broker.ConnectionInjection

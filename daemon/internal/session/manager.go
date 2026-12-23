@@ -921,6 +921,17 @@ func (m *Manager) registerReady(s *Session, origin string) error {
 	m.mu.Lock()
 	m.sessions[s.ID] = s
 	m.mu.Unlock()
+	// F9.4: lease connection credentials (Vault kubernetes tokens) now that the
+	// session is live, so an unavailable Vault refuses the session at create and
+	// names the connection. On failure the session is withdrawn and anything
+	// already leased for it is revoked; the caller rolls the sandbox back.
+	if len(conns) > 0 {
+		if err := m.primeConnectionLeases(context.Background(), s, conns); err != nil {
+			m.withdraw(s)
+			m.log.Error("session: refusing to serve — a connection credential could not be issued", "session", s.ID, "err", err)
+			return err
+		}
+	}
 	m.log.Info("session "+origin, "session", s.ID, "tier", s.Tier, "mode", s.Mode, "container", s.Handle.ID)
 	return nil
 }
@@ -1341,6 +1352,9 @@ func (m *Manager) injectEgressProxy(s *Session, sn sessionNet, extraRules []egre
 	if se == nil {
 		return // no applicable egress-inject rule for this session (opt-in no-op)
 	}
+	// F9.4: a connection ref on a leasing engine (Vault kubernetes) is leased per
+	// session and cached, not read per request.
+	se.proxy.SetDynamicSource(m.connectionLeaseSource(s))
 	// The CA file must live in the session's /workspace mount so the sandbox can read
 	// it. Without a workspace dir there is nowhere daemon-authoritative to write it —
 	// fail closed rather than route TLS the sandbox cannot validate.

@@ -148,13 +148,33 @@ func (c *sshConnection) BuildForSession(ctx context.Context, sc SessionContext) 
 	if c.secrets == nil {
 		return ConnectionInjection{}, nil, fmt.Errorf("%w: ssh connection %q has no secret resolver", ErrInvalidInput, c.spec.Name)
 	}
-	key, _, err := c.secrets.Get(ctx, c.spec.SecretRef)
+	// F9.4: a ref on a Vault SSH CA mount means "sign a per-session key"; any
+	// other ref is a stored private key. Failing to tell which fails closed.
+	signed, err := c.vaultSigned(ctx)
 	if err != nil {
-		// FAIL CLOSED: a connection whose secret is missing or unreadable injects
-		// nothing. There is no fallback that would let the session proceed with a
-		// different credential path.
-		return ConnectionInjection{}, nil, fmt.Errorf("%w: ssh connection %q: resolve %s: %v",
-			ErrDenied, c.spec.Name, c.spec.SecretRef, err)
+		return ConnectionInjection{}, nil, fmt.Errorf("%w: ssh connection %q: %s: %v", ErrDenied, c.spec.Name, c.spec.SecretRef, err)
+	}
+	var (
+		key  []byte
+		cert string
+	)
+	if signed {
+		if _, ok := c.runner.(SSHCertRunner); !ok {
+			return ConnectionInjection{}, nil, fmt.Errorf("%w: ssh connection %q: this ssh runner cannot load certificates", ErrDenied, c.spec.Name)
+		}
+		key, cert, err = c.signedKey(ctx, sc)
+		if err != nil {
+			return ConnectionInjection{}, nil, err
+		}
+	} else {
+		key, _, err = c.secrets.Get(ctx, c.spec.SecretRef)
+		if err != nil {
+			// FAIL CLOSED: a connection whose secret is missing or unreadable injects
+			// nothing. There is no fallback that would let the session proceed with a
+			// different credential path.
+			return ConnectionInjection{}, nil, fmt.Errorf("%w: ssh connection %q: resolve %s: %v",
+				ErrDenied, c.spec.Name, c.spec.SecretRef, err)
+		}
 	}
 	defer Zeroize(key)
 
@@ -177,7 +197,12 @@ func (c *sshConnection) BuildForSession(ctx context.Context, sc SessionContext) 
 	}
 	cleanup := &sshCleanup{agent: agentCloser, dir: sockDir}
 
-	if err := c.runner.AddKey(ctx, sockPath, key, c.spec.Hosts, kh); err != nil {
+	if signed {
+		err = c.runner.(SSHCertRunner).AddKeyWithCert(ctx, sockPath, key, cert, c.spec.Hosts, kh)
+	} else {
+		err = c.runner.AddKey(ctx, sockPath, key, c.spec.Hosts, kh)
+	}
+	if err != nil {
 		_ = cleanup.Close()
 		return ConnectionInjection{}, nil, fmt.Errorf("%w: ssh connection %q: load key with destination constraints: %v",
 			ErrDenied, c.spec.Name, err)

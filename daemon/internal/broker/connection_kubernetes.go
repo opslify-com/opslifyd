@@ -58,6 +58,12 @@ func (c *kubernetesConnection) namespace() string {
 	return "default"
 }
 
+// LeaseParams names the namespace a Vault kubernetes-engine token is minted in
+// (F9.4): the connection's namespace, the same one the kubeconfig defaults to.
+func (c *kubernetesConnection) LeaseParams() map[string]string {
+	return map[string]string{"kubernetes_namespace": c.namespace()}
+}
+
 func (c *kubernetesConnection) Validate() error {
 	if err := c.spec.ValidateSpec(); err != nil {
 		return err

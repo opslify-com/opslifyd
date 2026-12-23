@@ -98,9 +98,29 @@ func (b *Backend) Lease(ctx context.Context, ref string, ttl time.Duration) ([]b
 			Err: fmt.Errorf("%s is on a %q mount, which issues no leases", path, typ)}
 	}
 	var resp *vaultResponse
-	if typ == "aws" && ttl > 0 {
+	switch {
+	case typ == "kubernetes":
+		// F9.4: the kubernetes engine mints a service-account token with a write
+		// naming the namespace (from the connection) and a TTL (≤ the session).
+		body := map[string]string{}
+		if ns := broker.LeaseParamsFrom(ctx)["kubernetes_namespace"]; ns != "" {
+			body["kubernetes_namespace"] = ns
+		} else {
+			return nil, broker.Lease{}, broker.SecretMeta{}, &broker.ResolveError{Reason: broker.ReasonUnsupported,
+				Err: fmt.Errorf("%s is a kubernetes engine role; it is leased only through a kubernetes connection, which names the namespace", path)}
+		}
+		if ttl > 0 {
+			body["ttl"] = fmt.Sprintf("%ds", int64(ttl.Seconds()))
+		}
+		resp, err = b.authed(ctx, http.MethodPost, path, body)
+	case typ == "ssh":
+		// SSH certificates are signed, not leased (F9.4 SignSSHKey); ssh/creds is
+		// OTP, which would put a credential in the sandbox.
+		return nil, broker.Lease{}, broker.SecretMeta{}, &broker.ResolveError{Reason: broker.ReasonUnsupported,
+			Err: fmt.Errorf("%s is on an ssh mount: use it as an ssh connection with a <mount>/sign/<role> ref", path)}
+	case typ == "aws" && ttl > 0:
 		resp, err = b.authed(ctx, http.MethodPost, path, map[string]string{"ttl": fmt.Sprintf("%ds", int64(ttl.Seconds()))})
-	} else {
+	default:
 		resp, err = b.authed(ctx, http.MethodGet, path, nil)
 	}
 	if err != nil {
@@ -142,4 +162,15 @@ func (b *Backend) Revoke(ctx context.Context, leaseID string) error {
 	return err
 }
 
-var _ broker.LeasingBackend = (*Backend)(nil)
+// MountOf reports the mount path and engine type serving ref (F9.4: used to
+// check a connection's ref at add time).
+func (b *Backend) MountOf(ctx context.Context, ref string) (string, string, error) {
+	path, _, _ := strings.Cut(ref, "#")
+	return b.mountOf(ctx, path)
+}
+
+var (
+	_ broker.LeasingBackend = (*Backend)(nil)
+	_ broker.MountInspector = (*Backend)(nil)
+	_ broker.SSHCertSigner  = (*Backend)(nil)
+)

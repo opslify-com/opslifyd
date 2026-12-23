@@ -108,19 +108,26 @@ func (s *Session) leased(ctx context.Context, lm *broker.LeaseManager, rec *trac
 		return nil, err
 	}
 	var raw map[string]any
-	err = json.Unmarshal(value, &raw)
-	broker.Zeroize(value)
-	if err != nil {
-		lm.Release(ctx, rec, l)
-		return nil, fmt.Errorf("leased credential is not a JSON object: %w", err)
-	}
-	fields := make(map[string]string, len(raw))
-	for k, v := range raw {
-		if str, ok := v.(string); ok {
-			fields[k] = str
-			if s.literals != nil {
-				s.literals.Add(str)
+	fields := map[string]string{}
+	if json.Unmarshal(value, &raw) == nil {
+		for k, v := range raw {
+			if str, ok := v.(string); ok {
+				fields[k] = str
 			}
+		}
+	} else if strings.Contains(ref, "#") && len(value) > 0 {
+		// The ref selected one field, which the backend already extracted
+		// (F9.4: #service_account_token). It is kept under the empty key.
+		fields[""] = string(value)
+	} else {
+		broker.Zeroize(value)
+		lm.Release(ctx, rec, l)
+		return nil, fmt.Errorf("leased credential is not a JSON object")
+	}
+	broker.Zeroize(value)
+	for _, v := range fields {
+		if s.literals != nil {
+			s.literals.Add(v)
 		}
 	}
 	if s.dbCreds == nil {

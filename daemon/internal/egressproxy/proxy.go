@@ -34,6 +34,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync/atomic"
 
 	"github.com/opslify-com/opslifyd/internal/broker"
 	"github.com/opslify-com/opslifyd/internal/policy"
@@ -50,6 +51,11 @@ var ErrDeny = errors.New("egress: proxy default-deny (no policy match)")
 // dialer in production, an in-process stub in tests). A single Proxy serves one
 // session; the daemon builds one per session at create.
 type Proxy struct {
+	// dynamic resolves a ref the session leases rather than reads (F9.4: a
+	// Vault kubernetes-engine token). Set once before the sandbox can reach the
+	// proxy; atomic so a request racing the set sees either nothing or the hook.
+	dynamic atomic.Pointer[DynamicSource]
+
 	sessionID string
 	cfg       Config
 	ca        *SessionCA
@@ -188,6 +194,18 @@ func (p *Proxy) buildUpstream(ctx context.Context, sandboxReq *http.Request, hos
 	return up, nil
 }
 
+// DynamicSource returns the value for ref when the session leases it, with
+// handled=true; handled=false sends the ref down the ordinary broker path. An
+// error with handled=true injects nothing (fail closed).
+type DynamicSource func(ctx context.Context, ref string) (value []byte, handled bool, err error)
+
+// SetDynamicSource installs the session's lease-backed resolver.
+func (p *Proxy) SetDynamicSource(f DynamicSource) {
+	if p != nil && f != nil {
+		p.dynamic.Store(&f)
+	}
+}
+
 // injectHeader resolves the rule's cred through the broker (deny-by-default,
 // valueless cred.resolve audit) and sets the auth header on the UPSTREAM request
 // only. It is FAIL-CLOSED: a resolve failure injects NO header (no raw-secret
@@ -195,12 +213,25 @@ func (p *Proxy) buildUpstream(ctx context.Context, sandboxReq *http.Request, hos
 // resolved plaintext is Zeroized immediately; only the formatted header string
 // (which the upstream needs) is retained, and it never enters a trace/log.
 func (p *Proxy) injectHeader(ctx context.Context, up *http.Request, rule InjectRule) {
-	if p.brk == nil {
-		return
+	var value []byte
+	if dyn := p.dynamic.Load(); dyn != nil {
+		v, handled, err := (*dyn)(ctx, rule.CredRef)
+		if handled {
+			if err != nil {
+				return // fail-closed: no header
+			}
+			value = v
+		}
 	}
-	value, _, err := p.brk.Resolve(ctx, p.rec, p.grants, rule.CredRef)
-	if err != nil {
-		return // fail-closed: no header
+	if value == nil {
+		if p.brk == nil {
+			return
+		}
+		v, _, err := p.brk.Resolve(ctx, p.rec, p.grants, rule.CredRef)
+		if err != nil {
+			return // fail-closed: no header
+		}
+		value = v
 	}
 	headerVal := string(value)
 	broker.Zeroize(value)

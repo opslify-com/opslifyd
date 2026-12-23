@@ -218,6 +218,9 @@ func (s *ConnectionService) Add(spec ConnectionSpec) error {
 	if _, err := s.registry.Build(spec, s.secrets); err != nil {
 		return err
 	}
+	if err := checkBackendRef(spec, s.secrets); err != nil {
+		return err
+	}
 	existing, found, err := s.store.Load(ScopeKey(spec.ProjectID, spec.EnvironmentID), spec.Name)
 	if err != nil {
 		return err
@@ -234,13 +237,18 @@ func (s *ConnectionService) Add(spec ConnectionSpec) error {
 // path a session will, so `connection test` cannot pass on something that fails
 // at session start.
 func (s *ConnectionService) Validate(spec ConnectionSpec) error {
-	_, err := s.registry.Build(spec, s.secrets)
-	return err
+	if _, err := s.registry.Build(spec, s.secrets); err != nil {
+		return err
+	}
+	return checkBackendRef(spec, s.secrets)
 }
 
 // Replace overwrites an existing connection, validating the new spec first.
 func (s *ConnectionService) Replace(spec ConnectionSpec) error {
 	if _, err := s.registry.Build(spec, s.secrets); err != nil {
+		return err
+	}
+	if err := checkBackendRef(spec, s.secrets); err != nil {
 		return err
 	}
 	return s.store.Save(spec)

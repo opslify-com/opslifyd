@@ -42,6 +42,7 @@ type fakeVault struct {
 	reqN       int
 	auditLog   []map[string]any // file-audit-device style response records
 	seen       []seenRequest    // every request, with its session header
+	lastBody   map[string]any   // body of the last engine write (ssh sign, k8s creds)
 }
 
 type seenRequest struct {
@@ -197,7 +198,7 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "sys/internal/ui/mounts/"):
 		p := strings.TrimPrefix(path, "sys/internal/ui/mounts/")
 		mount, typ := "secret/", "kv"
-		for _, m := range []string{"kv/", "aws/", "database/"} {
+		for _, m := range []string{"kv/", "aws/", "database/", "kubernetes/", "ssh/"} {
 			if strings.HasPrefix(p, m) {
 				mount, typ = m, strings.TrimSuffix(m, "/")
 			}
@@ -212,6 +213,21 @@ func (fv *fakeVault) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(fv.leases, id)
 		w.WriteHeader(204)
+	case strings.HasPrefix(path, "ssh/sign/"):
+		fv.lastBody = body
+		rid := fv.rid()
+		fv.audit(r, path, rid)
+		reply(w, 200, map[string]any{"request_id": rid, "data": map[string]any{
+			"serial_number": "1a-2b", "signed_key": "ssh-ed25519-cert-v01@openssh.com AAAASEEDEDCERT"}})
+	case strings.HasPrefix(path, "kubernetes/creds/"):
+		fv.lastBody = body
+		fv.leaseN++
+		id := fmt.Sprintf("%s/lease-%d", path, fv.leaseN)
+		fv.leases[id] = true
+		rid := fv.rid()
+		fv.audit(r, path, rid)
+		reply(w, 200, map[string]any{"request_id": rid, "lease_id": id, "lease_duration": 600, "renewable": false, "data": map[string]any{
+			"service_account_token": fmt.Sprintf("SEEDED-SA-TOKEN-%d", fv.leaseN), "service_account_name": "sa", "service_account_namespace": body["kubernetes_namespace"]}})
 	case strings.HasPrefix(path, "aws/creds/"), strings.HasPrefix(path, "database/creds/"):
 		if ttl, ok := body["ttl"].(string); ok {
 			fv.awsTTLs = append(fv.awsTTLs, ttl)
